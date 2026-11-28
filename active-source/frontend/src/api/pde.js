@@ -205,6 +205,8 @@ export const pdeApi = {
   getOperationWorkloadSources(params = {}) {
     return request({
       method: 'GET', url: '/api/pde/a1-foundation/operations/',
+      // The full workload overview validates every step of the selected route.
+      ...(params.routeOverview === 1 && params.includeWorkloads === 1 ? { timeout: 60000 } : {}),
       params: { ...params, action: 'operationWorkloadSources' }, meta: { module: 'pde' },
     })
   },
