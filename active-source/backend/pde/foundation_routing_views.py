@@ -45,7 +45,16 @@ class FoundationRoutingControlView(APIView):
             legacy=version.usage_purpose=='TEST_BUSINESS' and TestEngineeringRoutingBinding.objects.filter(routing_version=version).exists()
             result[-1]['canCreateSuccessor']=not legacy and (version.status in ('reviewed','released','obsolete') or OrderRoutingExecutionArrangement.objects.filter(routing_version=version,status='confirmed').exists())
             result[-1]['successorDisabledReason']='旧机制历史只读，不推广到新订单安排' if legacy else '当前草稿直接维护，订单选择不增加标准版本'
-        return Response({'versions':result,'ownerLabel':'标准路线唯一维护归属：企业基础资料→工艺路线',
+        from .workbook_standard_routing import standard_versions
+        from .manufacturing_structure_service import ManufacturingStructureError
+        try:
+            active = standard_versions(route.versions.all())
+        except ManufacturingStructureError as error:
+            active, reason = [], error.message
+        else:
+            reason = '' if len(active) == 1 else '当前未能取得唯一生效的通用标准版本。'
+        return Response({'versions':result,'activeStandardVersionId':active[0].pk if len(active)==1 else None,
+            'activeStandardVersionMessage':reason,'ownerLabel':'标准路线唯一维护归属：企业基础资料→工艺路线',
             'operations':ProductionFoundationService.reference_options('operations',organization_id=route.company_id),
             'testBomVersions':list(__import__('pde.models',fromlist=['BOMVersion']).BOMVersion.objects.filter(bom__company_id=route.company_id,usage_purpose='TEST_BUSINESS').values('id','bom_version')),
             'authorization':ProductionFoundationService.maintenance_authorization('routings',user=request.user),

@@ -3,6 +3,7 @@
     <h3>标准路线结构与版本维护</h3>
     <p>本模块是标准路线新建、工序结构／顺序编辑及版本增加的唯一维护归属。订单是否执行某道已有工序，请到订单工序执行安排办理，不在这里生成版本。</p>
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="standardMessage">{{ standardMessage }}</p>
     <el-button :loading="busy" @click="load">刷新标准版本</el-button>
     <el-select v-model="versionId" @change="choose" placeholder="选择准确标准版本" style="width:30em"><el-option v-for="v in versions" :key="v.id" :value="v.id" :label="`${v.name}（修订${v.revision}，记录${v.id}，${v.statusLabel}，${v.usageLabel}）`" /></el-select>
     <template v-if="!versions.length && canMaintain"><el-input v-model="reason" placeholder="首版标准草稿依据" /><el-button :disabled="!reason.trim() || busy" @click="initialVersion">通过正常服务建立首个标准草稿版本</el-button></template>
@@ -38,13 +39,22 @@ import {assertFoundationRequestIdentity} from '@/meta/runtime/foundationRoutingR
 const props=defineProps({routingId:{type:Number,required:true},canMaintain:{type:Boolean,default:false}})
 const versions=ref([]),versionId=ref(null),rows=ref([]),operations=ref([]),boms=ref([]),reason=ref(''),testBom=ref(null),error=ref(''),busy=ref(false)
 const selected=computed(()=>versions.value.find(v=>v.id===versionId.value))
+const standardMessage=ref('')
 const u=r=>r?.data??r,cryptoKey=()=>crypto.randomUUID()
 function choose(){const v=selected.value;if(!v)return;const keys=Object.fromEntries(v.steps.map(s=>[s.sequence,String(s.id)]));rows.value=v.steps.map(s=>({key:String(s.id),id:s.id,operationId:s.operationId,workCenterId:s.workCenterId,predecessorKeys:s.predecessors.map(n=>keys[n])}))}
+function move(index, offset) {
+  const destination = index + offset
+  if (destination < 0 || destination >= rows.value.length) return
+  const [row] = rows.value.splice(index, 1)
+  rows.value.splice(destination, 0, row)
+}
 let generation=0
 async function load(){const current=++generation;busy.value=true;error.value='';versions.value=[];rows.value=[];operations.value=[];boms.value=[];try{
   const data=u(await pdeApi.foundationRoutingVersions(props.routingId));if(current!==generation)return;assertFoundationRequestIdentity(resolveCurrentIdentity(),data.requestIdentity)
   versions.value=data.versions;operations.value=data.operations;boms.value=data.testBomVersions
-  if(!versions.value.some(v=>v.id===versionId.value))versionId.value=versions.value[0]?.id;choose()
+  standardMessage.value=data.activeStandardVersionMessage
+  if(!versions.value.some(v=>v.id===versionId.value))versionId.value=data.activeStandardVersionId
+  choose()
 }catch(e){if(current===generation)error.value=e?.response?.data?.message||e.message||'标准路线未读取完成'}finally{if(current===generation)busy.value=false}}
 async function successor(){busy.value=true;error.value='';try{const result=u(await pdeApi.foundationRoutingAction(selected.value.id,'successor',{reason:reason.value,idempotencyKey:cryptoKey(),...(testBom.value?{testBomVersionId:testBom.value}:{})}));versionId.value=result.result.routingVersionId;reason.value='';await load()}catch(e){error.value=e?.response?.data?.message||e.message}finally{busy.value=false}}
 async function save(){busy.value=true;error.value='';try{await pdeApi.foundationRoutingAction(selected.value.id,'save-structure',{rows:rows.value,expectedHash:selected.value.editHash,reason:reason.value,idempotencyKey:cryptoKey()});reason.value='';await load()}catch(e){error.value=e?.response?.data?.message||e.message}finally{busy.value=false}}

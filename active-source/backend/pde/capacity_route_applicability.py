@@ -49,10 +49,37 @@ def _read_route_capacity(version, routing_id, company_id, category_id, process_i
             'sourceStatus': source['status']}
     manifest = source['manifest']
     rows = source['capacityRows']
+    from .models import StandardCapacity
+    from .shared_work_center_capacity import CONTRACT as SHARED_CONTRACT, POLICY, shared_capacity_fact
+    from .workbook_standard_routing import has_workbook_source
+    shared = {}
+    if has_workbook_source(version):
+        for row in StandardCapacity.objects.filter(company_id=company_id, product_type=kind,
+                conditions__sharedDailyCapacity=SHARED_CONTRACT).select_related('work_center', 'uom'):
+            fact = shared_capacity_fact(row, on_date)
+            if fact:
+                shared.setdefault(row.operation_id, []).append((row, fact))
     steps = {}
     for step in version.steps.select_related('operation').order_by('sequence'):
+        candidates = shared.get(step.operation_id, [])
+        if candidates:
+            if len(candidates) != 1:
+                steps[step.pk] = {'result': 'PENDING', 'reason': '适用的共用日产能引用不唯一。'}
+                continue
+            capacity, fact = candidates[0]
+            steps[step.pk] = {'result': 'REQUIRED', 'sourceValuePresent': True,
+                'sourceValue': fact['quantity'], 'meaning': '按有效共用日产能核定',
+                'capacityIds': [capacity.pk], 'capacityCodes': [capacity.code], 'sourceCells': [],
+                'workCenterIds': [capacity.work_center_id], 'workCenterNames': [capacity.work_center.name],
+                'capacityUomLabels': [capacity.uom.name], 'capacityOccupancyApplicable': True,
+                'quantityAuthoritySeparate': True, POLICY: fact}
+            continue
         matches = [r for r in rows if r.operation_id == step.operation_id]
         if step.operation_id in manifest['nonApplicableOperationIds']:
+            from .workbook_standard_routing import uses_workbook_step
+            if uses_workbook_step(step):
+                steps[step.pk] = {'result': 'PENDING', 'reason': '生效标准路线要求经过，适用标准产能待核实。'}
+                continue
             result, capacity, meaning = 'NOT_APPLICABLE', None, '正式保存的产能矩阵空值：不经过'
         elif step.operation_id in manifest['applicableOperationIds'] and matches:
             values = {r.quantity for r in matches}

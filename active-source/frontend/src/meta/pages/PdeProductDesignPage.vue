@@ -205,6 +205,10 @@
         </el-tabs>
       </section>
 
+      <section v-if="refreshStatus === 'success' && !route.query.orderEngineeringInstanceId" class="card">
+        <OrderLinePaintRouting :facts="paintRoutingFacts" :status="paintRoutingStatus" :error="paintRoutingError" />
+      </section>
+
       <section v-if="refreshStatus === 'success'" class="card list-card">
         <div class="section-heading"><div><small>同一批具体产品记录</small><h2>产品设计</h2></div><span>已选 {{ selectedRows.length }} 项</span></div>
         <PceEnterpriseListTable
@@ -327,8 +331,8 @@
           <el-form-item label="Routing编码"><el-input :model-value="rowSelectedProcessConfiguration?.code || rowDesignItem?.listValues?.processConfigurationCode || ''" readonly /></el-form-item>
           <el-form-item label="Routing名称"><el-input :model-value="rowSelectedProcessConfiguration?.selectable === false ? '未匹配正式工艺路线，保留来源值' : (rowSelectedProcessConfiguration?.name || rowDesignItem?.listValues?.processConfigurationName || '')" readonly /></el-form-item>
           <el-form-item label="油漆工艺选择"><el-select v-model="rowDesignForm.paintProcessTypeId" filterable clearable><el-option v-for="option in masterOptions.paintProcessTypes || []" :key="option.id" :value="option.id" :label="`${option.code} · ${option.name}`" /></el-select></el-form-item>
-          <el-form-item label="油漆工艺编码"><el-input :model-value="rowSelectedPaintProcess?.code || rowDesignItem?.listValues?.paintProcessCode || ''" readonly /></el-form-item>
-          <el-form-item label="油漆工艺名称"><el-input :model-value="rowSelectedPaintProcess?.name || rowDesignItem?.listValues?.paintProcessName || ''" readonly /></el-form-item>
+          <el-form-item label="所选油漆工艺编码"><el-input :model-value="rowSelectedPaintProcess?.code || ''" readonly /></el-form-item>
+          <el-form-item label="所选油漆工艺名称"><el-input :model-value="rowSelectedPaintProcess?.name || ''" readonly /></el-form-item>
           <el-form-item label="封边方式"><el-select v-model="rowDesignForm.edgeMethodId" filterable clearable><el-option v-for="option in masterOptions.edgeMethods || []" :key="option.id" :value="option.id" :label="`${option.code} · ${option.name}`" /></el-select></el-form-item>
           <el-form-item label="见光条件"><el-select v-model="rowDesignForm.visibleConditionCode" clearable><el-option v-for="option in masterOptions.visibleConditions || []" :key="option.code" :value="option.code" :label="`${option.name} · ${option.statusLabel}`" /></el-select></el-form-item>
           <el-form-item label="颜色/版号"><el-select v-model="rowDesignForm.colorVersionOptionId" filterable clearable><el-option v-for="option in colorVersionOptionsForRow" :key="option.id" :value="option.id" :label="`${option.name} · ${option.statusLabel}`" /></el-select></el-form-item>
@@ -372,6 +376,8 @@
 </template>
 
 <script setup>
+import OrderLinePaintRouting from './components/OrderLinePaintRouting.vue'
+import { useOrderPaintRouting } from '@/meta/runtime/useOrderPaintRouting.js'
 import CabinetTestPartsEditor from '@/meta/components/CabinetTestPartsEditor.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -849,9 +855,11 @@ async function prepareItems() {
   } catch (error) { ElMessage.error(explainDesignError(error, '首次准备失败。')) }
   finally { saving.value = false }
 }
+const { facts: paintRoutingFacts, status: paintRoutingStatus, error: paintRoutingError, read: readPaintRouting, clear: clearPaintRouting } = useOrderPaintRouting()
 let factReadSequence = 0
 async function refresh() {
   const sequence = ++factReadSequence
+  clearPaintRouting()
   const selectedIds = selectedRows.value.map(row => row.id)
   refreshStatus.value = 'refreshing'; loadError.value = ''
   try {
@@ -874,6 +882,10 @@ async function refresh() {
     if (sequence !== factReadSequence) return
     applyPayload(data)
     refreshStatus.value = 'success'
+    const orderNo = orderContext.value.orderNo
+    if (!route.query.orderEngineeringInstanceId && orderNo) {
+      void readPaintRouting(() => pdeApi.orderPaintRouting(orderNo), { orderNo, orderId: orderContext.value.orderId })
+    }
     await nextTick()
     if (selectedIds.length) await rebindComprehensiveTargets(selectedIds)
     lastRefreshTime.value = new Date().toLocaleString('zh-CN')

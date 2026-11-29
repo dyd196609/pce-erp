@@ -59,7 +59,10 @@ from .product_design_import_views import (
     ProductDesignImportTemplateView,
 )
 
+from .order_paint_routing_views import EngineeringOrderPaintRoutingView
+
 urlpatterns = [
+    path('product-definitions/paint-routing/', EngineeringOrderPaintRoutingView.as_view(), name='pde-order-paint-routing'),
     path("test-business-bom-handoff/",TestBusinessBomHandoffView.as_view(),name="test-business-bom-handoff"),
     path("design-revision-approvals/", DesignRevisionApprovalView.as_view(), name="pde-design-revision-approvals"),
     path("plan-step-version-handoffs/", PlanStepVersionHandoffView.as_view(), name="pde-plan-step-version-handoffs"),

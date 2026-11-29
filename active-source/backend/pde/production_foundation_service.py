@@ -424,10 +424,16 @@ def _snapshot(instance, *, capacity_source_rules_cache=None, include_workload_so
         from .daily_capacity_service import work_center_capacity_facts
         daily = work_center_capacity_facts(instance, source_rules_cache=capacity_source_rules_cache)
         result["dailyCapacityFacts"] = daily
-        result["dailyCapacitySummary"] = "；".join(
+        shared_row = next((row for row in daily if row.get('sharedDailyCapacity')), None)
+        if shared_row:
+            result["sharedDailyCapacity"] = shared_row["sharedDailyCapacity"]
+        shared = result.get("sharedDailyCapacity")
+        result["dailyCapacitySummary"] = (
+            f"所有适用产品及工序共用 {shared['quantity']} {shared_row['uomLabel']}/天，标准日 {shared['standardDayMinutes']} 分钟"
+            if shared else "；".join(
             f"{row['productTypeCode']} / {row['operationName']}：{row['capacityQuantity']} {row['uomLabel']}/天"
             for row in daily
-        ) or "未维护日产能"
+        ) or "未维护日产能")
         result["statusLabel"] = "启用" if instance.is_active else "停用"
     elif isinstance(instance, StandardCapacity):
         from .daily_capacity_service import capacity_fact

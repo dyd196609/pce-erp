@@ -178,6 +178,8 @@
         :definition-code="detailRow.routingCode || ''"
         :definition-status-label="detailRow.definitionStatusLabel || ''"
         :versions="props.pageKind === 'routings' ? (detailRow.routingVersions || []) : [detailRow]"
+        :workflow-owner="props.pageKind === 'routingVersions'"
+        :workflow-submitting="routingVersionSubmitting"
         :modes="strictFacts.routingStepApplicabilityModes || []"
         :conditions="strictFacts.routingStepApplicabilityConditions || []"
         @create-successor="handleCreateRoutingSuccessor"
@@ -281,6 +283,7 @@ const detailRow = ref(null)
 const engineeringDocumentReviewSubmitting = ref(false)
 const engineeringDocumentReleaseSubmitting = ref(false)
 const manufacturingOutputSubmitting = ref(false)
+const routingVersionSubmitting = ref(false)
 const observability = inject(PAGE_OBSERVABILITY_ACTIONS_KEY, null)
 const loadState = computed(() => loading.value
   ? 'loading'
@@ -369,12 +372,58 @@ async function handleSaveRoutingManualDecision() {
   ElMessage.info('订单是否执行请在上方独立订单工序执行安排办理，不新增标准路线版本。')
 }
 
-async function handleReviewRoutingVersion() {
-  if(foundationMaintenanceLocation.value) await router.push(foundationMaintenanceLocation.value)
+async function handleReviewRoutingVersion(payload) {
+  if (!payload.version.reviewPreflight?.reviewAllowed) return
+  await submitRoutingWorkflow(payload, {
+    action: 'pde.routing_version.review',
+    endpoint: 'review',
+    label: '正式评审',
+    preflight: 'reviewPreflight',
+    readback: 'reviewReadback',
+  })
 }
 
-async function handleReleaseRoutingVersion() {
-  if(foundationMaintenanceLocation.value) await router.push(foundationMaintenanceLocation.value)
+async function handleReleaseRoutingVersion(payload) {
+  if (!payload.version.releasePreflight?.releaseAllowed) return
+  await submitRoutingWorkflow(payload, {
+    action: 'pde.routing_version.release',
+    endpoint: 'release',
+    label: '正式发布',
+    preflight: 'releasePreflight',
+    readback: 'releaseReadback',
+  })
+}
+
+async function submitRoutingWorkflow({ version, reason }, workflow) {
+  if (props.pageKind !== 'routingVersions' || detailRow.value?.id !== version.id || routingVersionSubmitting.value) return
+  const scope = [version.productCode || version.productCategoryCode, version.manufacturingProcessTypeName]
+    .filter(Boolean).join(' · ')
+  routingVersionSubmitting.value = true
+  try {
+    await ElMessageBox.confirm(
+      `请核对 ${version.routingCode}／${version.routingVersionNo}（记录 ${version.id}）、适用范围 ${scope || '见版本详情'}、生效日期 ${version.effectiveDate || '未维护'}，确认由当前账号办理。`,
+      `确认工艺路线版本${workflow.label}`,
+      { confirmButtonText: `确认${workflow.label}`, cancelButtonText: '取消', type: 'warning' },
+    )
+    if (detailRow.value?.id !== version.id || !detailVisible.value) return
+    await pdeApi.foundationRoutingAction(version.id, workflow.endpoint, {
+      reason,
+      idempotencyKey: newIdempotencyKey(workflow.action),
+    })
+    await refresh()
+    const row = rows.value.find(item => item.id === version.id)
+    if (detailRow.value?.id === version.id) detailRow.value = row || null
+    if (!row?.[workflow.preflight]?.[workflow.readback]?.completed) {
+      ElMessage.warning(`服务端已接收${workflow.label}。当前尚未回读确认，请刷新版本详情核对。`)
+      return
+    }
+    ElMessage.success(`已回读${workflow.label}记录。`)
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(error?.response?.data?.message || error?.userMessage || error?.message || `${workflow.label}请求失败，请核对版本详情。`)
+  } finally {
+    routingVersionSubmitting.value = false
+  }
 }
 
 async function handleReviewEngineeringDocumentVersion(payload) {

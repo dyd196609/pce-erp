@@ -1228,6 +1228,8 @@ def _read_step_metadata(*, user, context, scope, _read_cache=None):
         read_cache=_read_cache)
     capacities = list(StandardCapacity.objects.filter(company_id=user.company_id, product_type_id=kind.pk,
         operation_id=step.operation_id).select_related('uom', 'product_type', 'operation', 'work_center'))
+    from .shared_work_center_capacity import for_step
+    capacities = for_step(capacities, step.routing_version, step.operation_id, on_date)
     semantics, facts = _step_capacity_semantics(user=user,
         scope={**scope, 'productTypeCode': kind.code, 'operationName': step.operation.name, 'sequence': step.sequence},
         applicability=applicability, source_rules=capacity_proof, capacities=capacities, preparation=preparation)

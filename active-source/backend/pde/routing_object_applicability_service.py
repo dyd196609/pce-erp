@@ -448,6 +448,9 @@ def confirm_group(user, production_plan_id, routing_step_id, contributions, reas
             or not key.strip() or len(key) > 160 or key != key.strip() or key in keys
             or contribution["decision"] not in DECISIONS):
             _fail("OBJECT_APPLICABILITY_GROUP_INVALID", "对象越界、重复、决定无效或稳定幂等键无效。")
+        from .workbook_standard_routing import uses_workbook_step
+        if contribution["decision"] == NOT_APPLICABLE and uses_workbook_step(scope["step"]):
+            _fail("STANDARD_ROUTING_STEP_REQUIRED", "当前生效标准路线包含此必经工序，不能登记不经过。")
         seen.add(obj_id)
         keys.add(key)
         context = _context(scope, objects[obj_id])

@@ -359,20 +359,30 @@ def project_draft_completeness(version):
         {"errors": dependency_errors},
     ))
 
-    contexts = exact_contexts_for_version(version)
+    from .workbook_standard_routing import has_workbook_source, workbook_source
+    workbook_backed = has_workbook_source(version)
+    workbook_evidence, workbook_error = workbook_source(version, steps) if workbook_backed else (None, "")
+    if workbook_backed:
+        gates.append(_gate(
+            "WORKBOOK_STANDARD_STRUCTURE", "通用标准路线工作簿依据", bool(workbook_evidence),
+            "工序、顺序、前序和生效范围与企业工作簿一致。" if workbook_evidence else workbook_error,
+            {"source": workbook_evidence},
+        ))
+    contexts = [] if workbook_backed else exact_contexts_for_version(version)
     context_ready = len(contexts) == 1
     context_snapshot = contexts[0]["snapshot"] if context_ready else {}
-    gates.append(_gate(
-        "FORMAL_ORDER_ENGINEERING_CONTEXT",
-        "正式订单工程与已发布BOM关系",
-        context_ready,
-        (
-            f"{context_snapshot.get('salesOrderNo')} / 行{context_snapshot.get('salesOrderLineNo')} / "
-            f"{context_snapshot.get('orderEngineeringInstanceNo')} / BOM {context_snapshot.get('bomVersionNo')}"
-            if context_ready else "当前路线版本无法唯一绑定正式订单工程与已发布BOM版本。"
-        ),
-        {"contextCount": len(contexts), "context": context_snapshot},
-    ))
+    if not workbook_backed:
+        gates.append(_gate(
+            "FORMAL_ORDER_ENGINEERING_CONTEXT",
+            "正式订单工程与已发布BOM关系",
+            context_ready,
+            (
+                f"{context_snapshot.get('salesOrderNo')} / 行{context_snapshot.get('salesOrderLineNo')} / "
+                f"{context_snapshot.get('orderEngineeringInstanceNo')} / BOM {context_snapshot.get('bomVersionNo')}"
+                if context_ready else "当前路线版本无法唯一绑定正式订单工程与已发布BOM版本。"
+            ),
+            {"contextCount": len(contexts), "context": context_snapshot},
+        ))
 
     applicability_rows = []
     if context_ready:
@@ -401,15 +411,31 @@ def project_draft_completeness(version):
                 "manualDecisionConfirmedBy": resolved.get("manualDecisionConfirmedBy"),
                 "manualDecisionAuditId": resolved.get("manualDecisionAuditId"),
             })
-    applicability_ready = bool(applicability_rows) and all(
-        row["formalApplicabilityValidated"] and row["result"] in {"REQUIRED", "NOT_APPLICABLE"}
+    if workbook_evidence:
+        from .routing_step_applicability_service import explicit_contract
+        for step in steps:
+            contract = explicit_contract(step)
+            if not contract:
+                continue
+            applicability_rows.append({
+                "stepId": step.pk, "sequence": step.sequence, "operationCode": step.operation.code,
+                "operationName": step.operation.name, "mode": contract["mode"],
+                "result": "REQUIRED" if contract["mode"] == "MANDATORY" else "CONDITIONAL_ORDER_DECISION",
+                "formalApplicabilityValidated": True,
+            })
+    resolved_results = {"REQUIRED", "NOT_APPLICABLE"}
+    if workbook_evidence:
+        resolved_results.add("CONDITIONAL_ORDER_DECISION")
+    applicability_ready = len(applicability_rows) == len(steps) and bool(steps) and all(
+        row["formalApplicabilityValidated"] and row["result"] in resolved_results
         for row in applicability_rows
     )
     gates.append(_gate(
         "STEP_APPLICABILITY_RESOLVED",
         "工序适用性正式结论",
         applicability_ready,
-        "全部步骤均具有正式适用性合同，条件步骤已形成精确订单工程结论。"
+        ("标准步骤均具有明确适用合同；条件执行在订单中逐单冻结。" if workbook_evidence
+         else "全部步骤均具有正式适用性合同，条件步骤已形成精确订单工程结论。")
         if applicability_ready else "存在缺失、待确认、冲突或身份无效的工序适用性。",
         {
             "requiredCount": sum(row["result"] == "REQUIRED" for row in applicability_rows),

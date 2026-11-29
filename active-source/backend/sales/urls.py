@@ -17,7 +17,10 @@ from .followup_views import (
     CustomerBindingView, CustomerOrderProgressView, CustomerProgressPublicationView, FollowupDirectoryView, FollowupOrderView,
 )
 
+from pde.order_paint_routing_views import SalesOrderPaintRoutingView
+
 urlpatterns = [
+    path('orders/<int:order_id>/paint-routing/', SalesOrderPaintRoutingView.as_view(), name='sales-order-paint-routing'),
     path("production-followup/", FollowupDirectoryView.as_view(), name="enterprise-production-followup"),
     path("production-followup/<str:order_no>/", FollowupOrderView.as_view(), name="enterprise-production-followup-detail"),
     path("customer-bindings/", CustomerBindingView.as_view(), name="enterprise-customer-binding"),

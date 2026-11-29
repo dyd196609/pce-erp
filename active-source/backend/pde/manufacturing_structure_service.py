@@ -139,11 +139,19 @@ class ManufacturingStructureService:
             if exact_candidates:
                 return exact_candidates[0]
 
-        candidates = []
-        for version in effective_versions:
-            if not _matches_applicability(version.applicability, context or {}):
-                continue
-            candidates.append(version)
+        if queryset.model is RoutingVersion:
+            from .workbook_standard_routing import has_workbook_source, standard_versions
+            candidates = standard_versions(queryset, on_date=on_date)
+            candidates.extend(
+                version for version in effective_versions
+                if version.usage_purpose != "TEST_BUSINESS" and version.applicability
+                and not has_workbook_source(version) and _matches_applicability(version.applicability, context or {})
+            )
+        else:
+            candidates = [
+                version for version in effective_versions
+                if _matches_applicability(version.applicability, context or {})
+            ]
         if not candidates:
             raise ManufacturingStructureError(
                 "NO_EFFECTIVE_VERSION", "没有满足生命周期、日期和适用条件的正式版本。"
@@ -155,6 +163,33 @@ class ManufacturingStructureService:
                 {"versionIds": [item.pk for item in candidates]},
             )
         return candidates[0]
+
+    @staticmethod
+    def _bound_order_version(routing, instance, context):
+        """A saved document preserves its exact order/baseline/calculation/BOM binding."""
+        if not isinstance(context, dict) or any(not context.get(k) for k in EXACT_ROUTING_VERSION_CONTEXT_KEYS):
+            return None
+        if (
+            context["organizationId"] != routing.company_id
+            or context["orderEngineeringInstanceId"] != instance.pk
+            or context["salesOrderItemId"] != getattr(instance, "sales_order_item_id", None)
+        ):
+            return None
+        from .models import EngineeringDocumentVersion
+        ids = list(EngineeringDocumentVersion.objects.filter(
+            order_engineering_instance_id=instance.pk,
+            order_engineering_baseline_id=context["orderEngineeringBaselineId"],
+            engineering_calculation_id=context["engineeringCalculationId"],
+            related_bom_id=context["bomVersionId"],
+            status="released",
+            related_routing__routing_id=routing.pk,
+            related_routing__status="released",
+        ).order_by().values_list("related_routing_id", flat=True).distinct()[:2])
+        if len(ids) > 1:
+            raise ManufacturingStructureError(
+                "ORDER_ROUTING_BINDING_CONFLICT", "本订单冻结依据已存在多个工艺版本，需核对原工程资料。", {"versionIds": ids},
+            )
+        return routing.versions.get(pk=ids[0]) if ids else None
 
     @classmethod
     def resolve_effective_routing(
@@ -222,10 +257,12 @@ class ManufacturingStructureService:
                     {"scope": scope, "routingIds": [row.pk for row in candidates]},
                 )
             routing = candidates[0]
-            version = cls.resolve_current_version(
-                routing.versions.all(), on_date=on_date, context=context,
-                exact_version_context=exact_version_context,
-            )
+            version = cls._bound_order_version(routing, engineering_instance, exact_version_context)
+            if version is None:
+                version = cls.resolve_current_version(
+                    routing.versions.all(), on_date=on_date, context=context,
+                    exact_version_context=exact_version_context,
+                )
             return {
                 "routing": routing,
                 "routing_version": version,

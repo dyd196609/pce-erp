@@ -185,6 +185,13 @@ class RoutingStepApplicabilityResolver:
         # released routing version. Legacy callers without plan scope retain
         # the exact existing contract and compatibility behavior.
         if production_plan is not None:
+            from .workbook_standard_routing import uses_workbook_step
+            if uses_workbook_step(step):
+                return cls._payload(
+                    step=step, contract=explicit_contract(step), result=REQUIRED,
+                    contract_source="APPROVED_WORKBOOK_STANDARD", contract_explicit=True,
+                    formal_source_label="生效标准路线及企业工艺路线工作簿",
+                )
             from .conditional_execution_preparation import resolve_conditional_execution
             conditional = resolve_conditional_execution(
                 step, production_plan, manufacturing_output=manufacturing_output,

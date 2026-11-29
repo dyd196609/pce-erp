@@ -845,6 +845,19 @@ class RoutingListView(PdeReadOnlyListView):
     @memo_read('routing_projection', lambda self,obj: obj.pk)
     def serialize(self, obj):
         today = date.today()
+        from .workbook_standard_routing import workbook, standard_versions
+        workbook_facts = workbook()
+        in_workbook_scope = (
+            obj.routing_code in workbook_facts["routes"]
+            and obj.company_id and obj.company.code == workbook_facts["companyCode"]
+        )
+        standard_ids = None
+        standard_error = ""
+        if in_workbook_scope:
+            try:
+                standard_ids = {row.pk for row in standard_versions(obj.versions.all(), on_date=today)}
+            except ManufacturingStructureError as error:
+                standard_error = error.message
         version_rows = []
         for version in obj.versions.select_related(
             "product", "product_version", "routing",
@@ -909,7 +922,14 @@ class RoutingListView(PdeReadOnlyListView):
             )
             date_and_lifecycle_effective = version.status == "released" and within_effective_dates
             context_required = bool(version.applicability)
-            if date_and_lifecycle_effective and context_required:
+            if date_and_lifecycle_effective and in_workbook_scope and version.usage_purpose == "SHARED_DEFINITION":
+                if standard_ids is None or len(standard_ids) != 1:
+                    effective_label = standard_error or "当前未能取得唯一生效的通用标准版本。"
+                    is_currently_effective = None
+                else:
+                    is_currently_effective = version.pk in standard_ids
+                    effective_label = "当前生效标准" if is_currently_effective else "已发布；当前标准另有版本"
+            elif date_and_lifecycle_effective and context_required:
                 effective_label = "日期与生命周期有效；仍需结合适用条件解析"
                 is_currently_effective = None
             elif date_and_lifecycle_effective:

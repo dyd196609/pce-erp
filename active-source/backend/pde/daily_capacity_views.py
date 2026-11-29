@@ -92,6 +92,12 @@ def validate_capability_window(step, capacity, allocations):
     # These sources are FK facts read by readiness inside the same transaction.
     if source in {'RoutingStep.work_center', 'Process.work_center'}:
         return
+    if source == 'StandardCapacity.sharedDailyCapacity':
+        from .shared_work_center_capacity import shared_capacity_fact
+        if not allocations or any(not shared_capacity_fact(capacity, date.fromisoformat(row['date']))
+                for row in allocations):
+            raise DailyCapacityError('RESOURCE_CAPABILITY_EFFECTIVE_WINDOW_MISMATCH', '排产日期超出共用产能的有效期间')
+        return
     prefix = 'WorkCenterOperationCapability:'
     if not source.startswith(prefix) or not source[len(prefix):].isdigit():
         raise DailyCapacityError('RESOURCE_CAPABILITY_SOURCE_MISSING', '所选工序工作中心能力关系来源不可确认')

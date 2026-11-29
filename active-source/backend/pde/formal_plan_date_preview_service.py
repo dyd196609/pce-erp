@@ -273,7 +273,7 @@ def _non_quantified_dependency(read):
         and not read.get('blockers') and not row.get('blockers'))
 
 @transaction.atomic
-def formal_plan_date_preview(plan, *, user, start_date, timezone):
+def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_bookings=None):
     if not timezone:
         _error('PLAN_DATE_TIMEZONE_REQUIRED', '日期预览必须明确业务时区')
     try:
@@ -341,6 +341,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone):
         return _finish(result)
     pending = {row['sequence']: row for row in readiness['steps']}
     finished, bookings = {}, {}
+    shared_initialized = set()
+    from .shared_work_center_capacity import shared_capacity_fact, time_basis_for_shared_capacity
     while pending:
         eligible = [row for row in pending.values() if all(p in finished for p in row['predecessorSequences'])]
         if not eligible:
@@ -374,7 +376,28 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone):
                 capacity = _current_plan_capacity(fact, start_date, no_date_reference=reference)
                 if capacity.resource_scope != 'work_center':
                     _error('PLAN_DATE_RESOURCE_RULE_UNSUPPORTED', '本只读预览尚未实现该正式资源范围规则')
-                basis, standard_minutes = reader.standard(capacity, earliest.date())
+                shared = fact.get('sharedDailyCapacity')
+                if shared:
+                    standard = reader.revision(shared['standardWorkSystemId'])
+                    checked = normalize_policy_payload('SHARED_ARRANGEMENT', standard['payload'], strict=True)
+                    standard_minutes = str(shared['standardDayMinutes'])
+                    net_minutes = checked['facts'].get('patterns', {}).get('NORMAL', {}).get('processing', {}).get('netMinutes')
+                    if (standard['kind'] != 'SHARED_ARRANGEMENT' or not checked['ready']
+                            or str(net_minutes) != standard_minutes):
+                        _error('PLAN_DATE_STANDARD_DAY_MISSING', '共用产能标准净加工分钟与已确认标准日版本不一致')
+                    payload = time_basis_for_shared_capacity(shared, match['preparationDays'], match['transferDays'])
+                    payload.update(standardCapacityHash=policies.physical_hash(capacity),
+                        applicability={key: shared[key] for key in ('companyId', 'workCenterId', 'operationIds',
+                            'productTypeIds', 'effectiveFrom')})
+                    basis = {'payload': payload,
+                        'id': standard['id'], 'sharedVersionId': standard['id']}
+                    center_key = f'{company_id}:{capacity.work_center_id}'
+                    if center_key not in shared_initialized and shared_saved_bookings:
+                        bookings[center_key] = sorted(bookings.get(center_key, []) + shared_saved_bookings.get(center_key, []),
+                            key=lambda value: value['start'])
+                        shared_initialized.add(center_key)
+                else:
+                    basis, standard_minutes = reader.standard(capacity, earliest.date())
                 exact_scope = native_read['allocationRead']['sourceRead']['scope']
                 if reference is not None:
                     validate_date_consumption(basis, reference, exact_scope=exact_scope, on_date=earliest.date())
@@ -391,7 +414,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone):
                 window = reader.window(capacity, earliest.date(), earliest.date() + timedelta(days=60), timezone)
                 calculated = preview_operation_time(window, demand_quantity=demand['quantity'],
                     capacity_quantity=str(capacity.quantity), basis=basis['payload'], standard_day_minutes=standard_minutes,
-                    not_before=earliest, company_id=company_id, work_center_id=capacity.work_center_id, bookings=bookings)
+                    not_before=earliest, company_id=company_id, work_center_id=capacity.work_center_id, bookings=bookings,
+                    shared_day_limit=standard_minutes if shared else None)
                 if not calculated['ready']:
                     result['blockers'].extend(dict(stepId=row['stepId'], sequence=row['sequence'], operationId=row['operationId'],
                         code=issue['code'], statusLabel=issue.get('message', str(issue))) for issue in calculated['errors'])
@@ -400,9 +424,14 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone):
                 consumed = sorted({date.fromisoformat(part['productionDate']) for phase in calculated['phases']
                     for part in phase['allocations']})
                 for day in consumed:
-                    current_basis, current_minutes = reader.standard(capacity, day)
-                    if current_basis['id'] != basis['id'] or current_minutes != standard_minutes:
-                        _error('PLAN_DATE_BASIS_WINDOW_SPLIT_REQUIRED', '步骤消耗跨时间换算政策边界，必须显式分段计算')
+                    if shared:
+                        if shared_capacity_fact(capacity, day) != shared:
+                            _error('PLAN_DATE_BASIS_WINDOW_SPLIT_REQUIRED', '步骤消耗跨共用产能生效边界，必须重新读取')
+                        current_basis = basis
+                    else:
+                        current_basis, current_minutes = reader.standard(capacity, day)
+                        if current_basis['id'] != basis['id'] or current_minutes != standard_minutes:
+                            _error('PLAN_DATE_BASIS_WINDOW_SPLIT_REQUIRED', '步骤消耗跨时间换算政策边界，必须显式分段计算')
                     if reference is not None:
                         validate_date_consumption(current_basis, reference, exact_scope=exact_scope, on_date=day)
                     if any((getattr(model, 'effective_from', None) and day < model.effective_from)
@@ -425,6 +454,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone):
                     capacityConsumptionReference=reference, requiredDurationTreatment='FORMAL_LOAD_AND_PHASES_ONCE_NO_FROZEN_TOTAL_ADDITION',
                     resourceRule=dict(processing='StandardCapacity.resource_scope=work_center',
                         preparation=basis['payload']['preparation']['occupancy'], transfer=basis['payload']['transfer']['occupancy']))
+                if shared:
+                    projected['sharedDailyCapacity'] = shared
         except Exception as error:
             if not hasattr(error, 'code'):
                 raise

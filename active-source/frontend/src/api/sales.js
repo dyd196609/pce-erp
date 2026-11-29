@@ -20,6 +20,9 @@ export const salesApi = {
   sourceAction: (action, payload) => request({ method: 'POST', url: `/api/sales/orders/source-intake/whole-house/actions/${encodeURIComponent(action)}/`, data: payload, meta: { module: 'sales' } }),
   createSourceDraft: payload => request({ method: 'POST', url: '/api/sales/orders/source-intake/whole-house/', data: payload, headers: { 'Idempotency-Key': payload.idempotencyKey, 'X-Request-Id': payload.requestId }, meta: { module: 'sales' } }),
   createOrder: payload => request({ method: 'POST', url: '/api/sales/orders/', data: payload, meta: { module: 'sales' } }),
+  orderPaintRouting: id => request({
+    method: 'GET', url: '/api/sales/orders/' + encodeURIComponent(id) + '/paint-routing/', meta: { module: 'sales' },
+  }),
   order: id => request({ method: 'GET', url: `/api/sales/orders/${encodeURIComponent(id)}/`, meta: { module: 'sales' } }),
   updateOrder: (id, payload) => request({ method: 'PATCH', url: `/api/sales/orders/${encodeURIComponent(id)}/`, data: payload, meta: { module: 'sales' } }),
   updateOrderItem: (orderId, itemId, payload) => request({ method: 'PATCH', url: `/api/sales/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}/`, data: payload, meta: { module: 'sales' } }),

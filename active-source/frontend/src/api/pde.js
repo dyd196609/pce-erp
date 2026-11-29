@@ -125,6 +125,11 @@ export const pdeApi = {
       meta: { module: 'pde' },
     })
   },
+  orderPaintRouting(orderNo) {
+    return request({
+      method: 'GET', url: '/api/pde/product-definitions/paint-routing/', params: { orderNo }, meta: { module: 'pde' },
+    })
+  },
   saveProductDesignDraft(payload, idempotencyKey) {
     return request({
       method: 'POST',

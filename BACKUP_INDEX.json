@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "10dac4f3b3dde4e881460a3bb73fc9f23e6f617d1bb1cce03abb1bb8f850d201",
+  "runtimeManifestSHA256": "63b8ca105a017565d36c90f3313930e2862e6423e3c4feea1510977e08208015",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -2029,8 +2029,8 @@
       },
       {
         "path": "backend/pde/capacity_route_applicability.py",
-        "sha256": "bb12d7e187ba66a3e9448688cfeadbac28365a614e3ca5c2a6e921f24144145c",
-        "bytes": 6395,
+        "sha256": "6a1a7eb9b3bad1f0887a53962e747e23b070c8bb9fcb8e9aa81b261748f441a0",
+        "bytes": 8264,
         "untracked": false
       },
       {
@@ -2143,14 +2143,14 @@
       },
       {
         "path": "backend/pde/daily_capacity_service.py",
-        "sha256": "6a2f015347fc5ea7ef19b615b716d2eee4e6c4880da68003cc1376d4c93eec5f",
-        "bytes": 149764,
+        "sha256": "f8460eb369256adc7ab87824f364b808fc4af3cdfca77d0758f638c3589b27e5",
+        "bytes": 151402,
         "untracked": false
       },
       {
         "path": "backend/pde/daily_capacity_views.py",
-        "sha256": "d5d5ae70ea8808fcb2cca8cf87614b0aaa8040399d1726cc4c9631218384f3f0",
-        "bytes": 18212,
+        "sha256": "5d9a27a24b83d0be7d9b1b569325062e7673bba944d09c57d2c5d4d6b020ea01",
+        "bytes": 18638,
         "untracked": false
       },
       {
@@ -2353,8 +2353,8 @@
       },
       {
         "path": "backend/pde/formal_plan_date_preview_service.py",
-        "sha256": "f74c4a21368f6598d3b1b1fe0eaf5569f9d9a4a8a7078ee9ff7277c9630d31c1",
-        "bytes": 31376,
+        "sha256": "10d9053fb37605664ac8ddbbbae690d7f091f06c7b06ae66261d066461223793",
+        "bytes": 33783,
         "untracked": false
       },
       {
@@ -2377,8 +2377,8 @@
       },
       {
         "path": "backend/pde/foundation_routing_views.py",
-        "sha256": "6827241783db1f6b18f21db656a18ec5d74f58b97897e8b74813615f2cd71bfb",
-        "bytes": 7283,
+        "sha256": "9ed785b06bbaa83e1f3b2c019b2ef7abb8f4cfc1a5e671bc8fdbeeb27c3b7ded",
+        "bytes": 7850,
         "untracked": false
       },
       {
@@ -2659,14 +2659,14 @@
       },
       {
         "path": "backend/pde/manufacturing_structure_service.py",
-        "sha256": "984f16781c9957219b5a668da590f93c982e560d9c28efe8e555801b700882e3",
-        "bytes": 21150,
+        "sha256": "c1c06798be3cf396e0ef80eac2555390a30846ce36b876c46b5d9c6c94ddce00",
+        "bytes": 23799,
         "untracked": false
       },
       {
         "path": "backend/pde/manufacturing_time_calculation.py",
-        "sha256": "20877b1e9740a287ab79508ce120210e726fab54297101482caf65e49fd610fb",
-        "bytes": 53590,
+        "sha256": "2592e53b75cee15bd11197ae00d6cb8376205c82931c9939bfbe43764742040f",
+        "bytes": 54485,
         "untracked": false
       },
       {
@@ -3169,8 +3169,8 @@
       },
       {
         "path": "backend/pde/operation_workload_source_service.py",
-        "sha256": "1367c326221290539ea5953ea90ce0961b43eacbe441e83562b9dabe952629a1",
-        "bytes": 189904,
+        "sha256": "3cc64b82ad4b7390d5a011bf0905d61134a7150dba7b381c4e2868e063a2687c",
+        "bytes": 190048,
         "untracked": false
       },
       {
@@ -3237,6 +3237,18 @@
         "path": "backend/pde/order_lifecycle_source_projection.py",
         "sha256": "931a20b931ee942b18fe11fb3dc21dc9b9c544e5299fc1efbad651a450f3b6f6",
         "bytes": 5810,
+        "untracked": false
+      },
+      {
+        "path": "backend/pde/order_paint_routing.py",
+        "sha256": "aefb1a05dc9a647e7747cb99b9e76a7d28c8d8c4d5ea2f5e92c2114ce11ca161",
+        "bytes": 15956,
+        "untracked": false
+      },
+      {
+        "path": "backend/pde/order_paint_routing_views.py",
+        "sha256": "ed54f7bc8650a618e08ea5fa0bde0725b1e074bf1d57a774e179f90c98314c99",
+        "bytes": 4663,
         "untracked": false
       },
       {
@@ -3367,8 +3379,8 @@
       },
       {
         "path": "backend/pde/production_foundation_service.py",
-        "sha256": "3c841d5fe98e011778318c3d00bd69e1362f3311134b11e76681abbe526e8694",
-        "bytes": 102576,
+        "sha256": "c767fbae289186afd7a2bc8a2485b571396f9db00f29b9709d47ae56944d9d7f",
+        "bytes": 103003,
         "untracked": false
       },
       {
@@ -3409,8 +3421,8 @@
       },
       {
         "path": "backend/pde/routing_object_applicability_service.py",
-        "sha256": "e7e967a0ca9b357b9e7268f71dd7ef365f19035c6a4171ec31aa1f09eb7211ae",
-        "bytes": 39357,
+        "sha256": "71d856d41cbe38030bef4f4d2349e3b8ab0d7e534da315f424907a74a7434d89",
+        "bytes": 39647,
         "untracked": false
       },
       {
@@ -3427,8 +3439,8 @@
       },
       {
         "path": "backend/pde/routing_step_applicability_service.py",
-        "sha256": "1d4efaf01a26c350efd92a3c2cc0e8a2cc11e26d8947ee96299113b7c499be20",
-        "bytes": 23729,
+        "sha256": "bb4d674889b97fc9e63575a309054a72cd7ccc0ea5265f01af920d4fcca9ced1",
+        "bytes": 24166,
         "untracked": false
       },
       {
@@ -3451,8 +3463,8 @@
       },
       {
         "path": "backend/pde/routing_version_review_service.py",
-        "sha256": "2723b20a97736a5ac609aed593a01cb342153d46869b82652ccdb3cd2f82e656",
-        "bytes": 35697,
+        "sha256": "3d13dfb772ac4629dea8e3e6a087f11d735a229ad6f5fa8ed7f7074d04ef95e8",
+        "bytes": 37293,
         "untracked": false
       },
       {
@@ -3498,6 +3510,12 @@
         "untracked": false
       },
       {
+        "path": "backend/pde/shared_work_center_capacity.py",
+        "sha256": "4d71adb103e87138c6ce173b96ab5f70296406e70dba85ef8438ad37067488e1",
+        "bytes": 5294,
+        "untracked": false
+      },
+      {
         "path": "backend/pde/source_format_mapping_service.py",
         "sha256": "4795184ef4f00e79722291d0b9db0b6106502875b163bb9a1a2e947925426d8b",
         "bytes": 19070,
@@ -3507,6 +3525,12 @@
         "path": "backend/pde/standard_routing_owner_service.py",
         "sha256": "f5f7f0a768e4220c3f2c25af95bfa4d66758a20465a81ab0ac11f4a990b8c947",
         "bytes": 6155,
+        "untracked": false
+      },
+      {
+        "path": "backend/pde/standard_routing_workbook_20261129.json",
+        "sha256": "4afdc6a1c0a68df8ba3962fae4ef92d5b9578c91db8890f68c57afb5ae4761f6",
+        "bytes": 37360,
         "untracked": false
       },
       {
@@ -4243,14 +4267,14 @@
       },
       {
         "path": "backend/pde/urls.py",
-        "sha256": "64828be5fdcda8e2d26dd176818377cbd81d68374d313becf48bbca1cca53c35",
-        "bytes": 11449,
+        "sha256": "f86dfdaa422aca1e58307685c543adb98f548c676cc042d9c3c86c4dbe4227eb",
+        "bytes": 11646,
         "untracked": false
       },
       {
         "path": "backend/pde/views.py",
-        "sha256": "27572b3fc58ab7adb658cb6d6802905101451bc38a06b9d8c97b2d8dc8da8ab5",
-        "bytes": 211177,
+        "sha256": "9008a5c78f751caa9462bce4fbbd7427003d9ba6382352f32a4d32150aad3c8b",
+        "bytes": 212372,
         "untracked": false
       },
       {
@@ -4263,6 +4287,12 @@
         "path": "backend/pde/work_center_responsibility_service.py",
         "sha256": "fede7c1b0ed0a273c84a81ef7f020e10e4d0e5099d0ac469f144fca06233a0cd",
         "bytes": 22099,
+        "untracked": false
+      },
+      {
+        "path": "backend/pde/workbook_standard_routing.py",
+        "sha256": "6b4728012c6c17e29c679406199de97776b4ddc74ba8ea2043669a8ccb0e61e1",
+        "bytes": 5807,
         "untracked": false
       },
       {
@@ -4495,8 +4525,8 @@
       },
       {
         "path": "backend/planning/formal_scheduling_service.py",
-        "sha256": "61945a5e25034ff64d24b576a1718e6034ab946875f708375f2330fb5177aa10",
-        "bytes": 50742,
+        "sha256": "12903e31bd69585acec0838594f9563d368091cd45961712389c3e40aece4ce2",
+        "bytes": 53328,
         "untracked": false
       },
       {
@@ -6889,8 +6919,8 @@
       },
       {
         "path": "backend/sales/urls.py",
-        "sha256": "2759e8db689d187ed87e83de9cb1e2b430b73f3755c2618114aec22279fa452a",
-        "bytes": 3976,
+        "sha256": "c95a755dd14ad160d9071fc620daa08959e37eac9f015a3366ea26ad9978c4f3",
+        "bytes": 4168,
         "untracked": false
       },
       {
@@ -12793,8 +12823,8 @@
       },
       {
         "path": "frontend/src/api/pde.js",
-        "sha256": "03ebc78d436f1887c889db62daed2bd160a3c859123e029e1d00fe93d806ef0a",
-        "bytes": 17656,
+        "sha256": "61453bea42583824b05b2d6bd057f14ac70b4e54d52142dc3ba6f08b26c070da",
+        "bytes": 17844,
         "untracked": false
       },
       {
@@ -12865,8 +12895,8 @@
       },
       {
         "path": "frontend/src/api/sales.js",
-        "sha256": "d56cc97ee28e3e8d3c323a13e927a75e478fc613d19f9d52bbaeadaed6163464",
-        "bytes": 5018,
+        "sha256": "3c41798a9cf60ce489a01a276fdd2081c2a657cfaeded459f59563947f626c2d",
+        "bytes": 5182,
         "untracked": false
       },
       {
@@ -14113,8 +14143,8 @@
       },
       {
         "path": "frontend/src/meta/components/FoundationRoutingWorkbench.vue",
-        "sha256": "660e72da36dcbbf8a403807cccd2816859ad0f035275ce5e2b9605fa8670b1eb",
-        "bytes": 6634,
+        "sha256": "f11505c367ccf4c549019ff52e9113686bf3dc64a59a210c433814c2753a67e4",
+        "bytes": 7018,
         "untracked": false
       },
       {
@@ -18217,8 +18247,8 @@
       },
       {
         "path": "frontend/src/meta/pages/PdeFoundationPage.vue",
-        "sha256": "3ce9971611270125721709f764d9569c58cf9120fac2b0b3486405031a4a914a",
-        "bytes": 41147,
+        "sha256": "aaa289671aca6d39708d98b4559dcdb726961c5d698aedf4bc884f9d3b8c0781",
+        "bytes": 43475,
         "untracked": false
       },
       {
@@ -18229,8 +18259,8 @@
       },
       {
         "path": "frontend/src/meta/pages/PdeProductDesignPage.vue",
-        "sha256": "365eb811d60baa547c1b0786ecb488deacda26c7d4688c0756f1d9f93a808345",
-        "bytes": 109817,
+        "sha256": "eccc25b00817fb2f419bd5521e8556fd0b1450c58e6661387ecb3ab379b2b680",
+        "bytes": 110562,
         "untracked": false
       },
       {
@@ -18325,8 +18355,8 @@
       },
       {
         "path": "frontend/src/meta/pages/SalesOrderPage.vue",
-        "sha256": "54b090bedca5df8d815327ecc1a988d4b258a0aa3388d4d20768662c86499eb7",
-        "bytes": 49169,
+        "sha256": "1387c2afc8bc927037245059b3a0dcf43f61b4e8c01eb104e827bac7a80f8549",
+        "bytes": 50155,
         "untracked": false
       },
       {
@@ -18558,6 +18588,12 @@
         "untracked": false
       },
       {
+        "path": "frontend/src/meta/pages/components/OrderLinePaintRouting.vue",
+        "sha256": "0968ca44c2170f2cf934b26dd5ebe155051e78c6c8cad77e88684d6172b2c185",
+        "bytes": 6867,
+        "untracked": false
+      },
+      {
         "path": "frontend/src/meta/pages/components/OrderLineSupplyAdmission.vue",
         "sha256": "5274fbc814b59124bdb8f56882051edea5d95d16a9c5f9e3a05096d749929acb",
         "bytes": 3609,
@@ -18577,8 +18613,8 @@
       },
       {
         "path": "frontend/src/meta/pages/components/RoutingVersionReadback.vue",
-        "sha256": "ab944176c7c01c9e662dfd95fc2c58fffdb33995a88bd526f7534ad54a9e7799",
-        "bytes": 31222,
+        "sha256": "de93ca241c03809ceafc762cd7be1e1ef7935a72f03bb1ebce33e48e4ae059fe",
+        "bytes": 31476,
         "untracked": false
       },
       {
@@ -21477,6 +21513,12 @@
         "path": "frontend/src/meta/runtime/useCompactViewport.js",
         "sha256": "8e565eddfbe233b9b4ca67da3cd6f57e95f0d6c5397ce2f66ad95ab4de37a2e3",
         "bytes": 473,
+        "untracked": false
+      },
+      {
+        "path": "frontend/src/meta/runtime/useOrderPaintRouting.js",
+        "sha256": "17b8c7b4a72a3731cc1578619032d34a19ea119b369e3b59d63af4ed0f76a311",
+        "bytes": 1302,
         "untracked": false
       },
       {

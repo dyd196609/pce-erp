@@ -130,7 +130,7 @@
           </article>
         </div>
 
-        <div v-if="maintenanceOwner && version.reviewPreflight.reviewAllowed" class="formal-review-action">
+        <div v-if="workflowOwner && version.reviewPreflight.reviewAllowed" class="formal-review-action">
           <label>
             <span>正式评审意见（必填）</span>
             <el-input
@@ -145,7 +145,7 @@
           </label>
           <el-button
             type="primary"
-            :disabled="!String(reviewOpinions[version.id] || '').trim()"
+            :disabled="workflowSubmitting || !String(reviewOpinions[version.id] || '').trim()"
             data-acceptance-id="submit-routing-version-review"
             @click="submitFormalReview(version)"
           >提交正式评审通过决定</el-button>
@@ -201,7 +201,7 @@
           </article>
         </div>
 
-        <div v-if="maintenanceOwner" class="formal-review-action">
+        <div v-if="workflowOwner && version.releasePreflight.currentActor?.userId && !version.releasePreflight.releaseReadback?.completed" class="formal-review-action">
           <label>
             <span>正式发布说明（必填）</span>
             <el-input
@@ -217,7 +217,7 @@
           </label>
           <el-button
             type="danger"
-            :disabled="!version.releasePreflight.releaseAllowed || !String(releaseReasons[version.id] || '').trim()"
+            :disabled="workflowSubmitting || !version.releasePreflight.releaseAllowed || !String(releaseReasons[version.id] || '').trim()"
             :title="version.releasePreflight.releaseAllowed ? '' : (version.releasePreflight.firstBlockerMessage || '当前未通过正式发布准入')"
             data-acceptance-id="release-routing-version"
             @click="submitFormalRelease(version)"
@@ -410,6 +410,8 @@ import { computed, reactive, ref } from 'vue'
 
 const props = defineProps({
   maintenanceOwner:{type:Boolean,default:false},
+  workflowOwner: { type: Boolean, default: false },
+  workflowSubmitting: { type: Boolean, default: false },
   definitionId: { type: [Number, String], default: null },
   definitionCode: { type: String, default: '' },
   definitionStatusLabel: { type: String, default: '' },

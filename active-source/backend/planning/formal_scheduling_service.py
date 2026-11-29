@@ -373,7 +373,7 @@ def authorize_capacity_scope(*, user, production_plan_id, payload):
         _verify_grant(row, reference, [plan.planned_start_date])
         return read_formal_scheduling(user=actor, production_plan_id=plan.pk), {"idempotent": False, "auditWriteCount": 1, "capacityGrantCreatedCount": 1}
 
-def _preview(plan, actor):
+def _preview(plan, actor, active=()):
     from pde.formal_plan_date_preview_service import formal_plan_date_preview
     from pde.manufacturing_time_policy_service import resolve_scope
     from pde.daily_capacity_service import DailyCapacityReadinessService
@@ -396,7 +396,18 @@ def _preview(plan, actor):
         zones.add(shared["payload"]["timezone"])
     if len(zones) != 1:
         _fail("SCHEDULE_RESOURCE_TIMEZONE_AMBIGUOUS", "路线有效工作制度未给出唯一业务时区。")
-    return formal_plan_date_preview(plan, user=actor, start_date=plan.planned_start_date, timezone=next(iter(zones)))
+    shared_centers = {fact["workCenterId"] for step in readiness["steps"]
+        for fact in step.get("dailyCapacity", []) if fact.get("sharedDailyCapacity") and fact["available"]}
+    shared_bookings = {}
+    for row in active:
+        if row.work_center_id in shared_centers:
+            key = f"{actor.company_id}:{row.work_center_id}"
+            shared_bookings.setdefault(key, []).append({
+                "start": _read_instant(row.start_at).isoformat(), "end": _read_instant(row.end_at).isoformat(),
+                "productionDate": row.production_date.isoformat(),
+            })
+    return formal_plan_date_preview(plan, user=actor, start_date=plan.planned_start_date, timezone=next(iter(zones)),
+        shared_saved_bookings=shared_bookings)
 
 def _segments(preview, company_id):
     from pde.manufacturing_time_calculation import _minutes
@@ -419,11 +430,44 @@ def _segments(preview, company_id):
                     "stepLabel": step["operationName"]})
     return rows
 
+def _shared_day_load(preview, segments, active):
+    from collections import defaultdict
+
+    policies = {step['workCenterId']: step['sharedDailyCapacity']
+        for step in preview['dates'] if step.get('sharedDailyCapacity')}
+    saved = defaultdict(Decimal)
+    pending = defaultdict(Decimal)
+    for row in active:
+        if row.work_center_id in policies and row.production_date.isoformat() >= preview['startDateInput']:
+            saved[row.work_center_id, row.production_date.isoformat()] += row.minutes
+    for segment in segments:
+        if segment['workCenterId'] in policies:
+            pending[segment['workCenterId'], segment['productionDate']] += Decimal(segment['minutes'])
+    result = []
+    for center, day in sorted(saved.keys() | pending.keys()):
+        if day > preview['endDate']:
+            continue
+        policy = policies[center]
+        rate = Decimal(policy['quantity'])
+        standard = Decimal(policy['standardDayMinutes'])
+        used = saved[center, day]
+        added = pending[center, day]
+        remaining = max(standard - used - added, Decimal(0))
+        result.append({**policy, 'productionDate': day, 'reservedMinutes': str(used),
+            'proposedMinutes': str(added), 'remainingMinutes': str(remaining),
+            'reservedQuantity': str(used * rate / standard),
+            'proposedQuantity': str(added * rate / standard),
+            'remainingQuantity': str(remaining * rate / standard),
+            'statusLabel': '工作中心当日共用产能已用完' if not remaining else '工作中心当日有剩余产能'})
+    return result
+
+
 def _assess(actor, plan):
     # Formal admission includes the caller's execution qualification. A reader
     # may inspect saved history without receiving a save-ready admission token.
     _require(_decision(actor, plan, "commit"))
-    preview = _preview(plan, actor)
+    active = _active_reservations(actor)
+    preview = _preview(plan, actor, active)
     blockers = deepcopy(preview.get("blockers", []))
     result = {"ready": False, "statusLabel": "正式排程准入受阻", "admissionToken": None,
         "blockers": blockers, "scopeGrantRequests": [], "conflicts": [], "stepCount": len(preview.get("dates", [])),
@@ -435,6 +479,11 @@ def _assess(actor, plan):
     from pde.models import WorkCenter
     from pde.manufacturing_time_policy_service import physical_hash
     segments = _segments(preview, actor.company_id)
+    shared_days = _shared_day_load(preview, segments, active)
+    if shared_days:
+        preview['sharedCapacityDays'] = shared_days
+        from pde.formal_plan_date_preview_service import _hash as hash_preview
+        preview['resultHash'] = hash_preview({key: value for key, value in preview.items() if key != 'resultHash'})
     center_ids = sorted({row["workCenterId"] for row in segments})
     centers = list(WorkCenter.objects.filter(pk__in=center_ids, company_id=actor.company_id).order_by("pk"))
     if len(centers) != len(center_ids) or any(not row.is_active for row in centers):
@@ -469,7 +518,6 @@ def _assess(actor, plan):
             blockers.append({"code": "SCHEDULE_CAPACITY_SCOPE_REQUIRED", "statusLabel": request["statusLabel"], "stepId": step["rootStepId"]})
             break  # The first real scope blocker is sufficient; do not survey onward.
         result["scopeProofs"].append({"id": matched.pk, "contentHash": matched.content_hash})
-    active = _active_reservations(actor)
     for current in active:
         if current.schedule.status != "saved":
             _fail("SCHEDULE_RESERVATION_STATE_INVALID", "有效占用与正式排程状态不一致。")

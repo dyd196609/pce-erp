@@ -115,6 +115,10 @@ def scoped_capacity_semantics(*, scope, applicability, source_rules, capacity_fa
         'preparation_days': preparation_days, 'transfer_days': transfer_days}
     if state == 'NOT_APPLICABLE':
         return capacity_tristate_semantics(source_value=None, source_scope_proven=True, **common)
+    shared = [fact for fact in capacity_facts if fact.get('sharedDailyCapacity') and fact['available']]
+    if state == 'REQUIRED' and len(shared) == len(capacity_facts) == 1:
+        return capacity_tristate_semantics(source_value=shared[0]['quantity'], source_scope_proven=True,
+            measurement_status='measured', quantitative_occupancy_allowed=True, **common)
     manifest = source_rules.get('manifest', {})
     valid_source = source_rules.get('status') == 'VALID'
     operation_id = scope.get('operationId')
@@ -305,8 +309,12 @@ def capacity_source_rules(product_type, *, company_id, on_date, read_cache=None)
     # applicability contract. Prove every declaration before excluding it;
     # unknown or forged JSON labels invalidate the source facts.
     from .manufacturing_capacity_scope import capacity_usage_scope_proof
+    from .shared_work_center_capacity import is_shared_reference, historical_auxiliary_unit_matches
     legacy_rows = []
     for row in rows:
+        if is_shared_reference(row):
+            # The new APS applicability does not alter the original matrix.
+            continue
         try:
             scope = (capacity_usage_scope_proof(row, read_cache=read_cache) if read_cache is not None
                 else capacity_usage_scope_proof(row))
@@ -378,7 +386,8 @@ def capacity_source_rules(product_type, *, company_id, on_date, read_cache=None)
             or row.work_center.company_id != company_id or not row.operation_id
             or row.operation.company_id != company_id or not row.uom_id
             or row.uom.company_id != company_id or not row.uom.is_active
-            or not row.operation.calculation_uom_id or row.uom_id != row.operation.calculation_uom_id
+            or not row.operation.calculation_uom_id or (row.uom_id != row.operation.calculation_uom_id
+                and not historical_auxiliary_unit_matches(row))
             or row.preparation_days != source_days['preparationDays']
             or row.transfer_days != source_days['transferDays']):
             return invalid('正式产能的公司、类型、资源、单位、日期、天数或来源与规则不一致')
@@ -1543,6 +1552,7 @@ def working_date_window(*, start_date, duration, calendar, daily_bookings=None, 
 
 def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=None):
     from .routing_planning_readiness_service import RoutingPlanningReadinessService as Rules
+    from .shared_work_center_capacity import is_shared_reference, shared_capacity_fact
     on_date = on_date or date.today()
     formal_context_valid = bool(Rules._active_on(row, on_date) and row.effective_from and row.product_type_id
                      and Rules._active_on(row.product_type, on_date)
@@ -1561,10 +1571,15 @@ def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=No
     # here; the EOR gate separately requires committed authoritative proof.
     conditions = row.conditions if isinstance(getattr(row, 'conditions', None), dict) else {}
     declared_scope = 'capacityUsageScope' in conditions
+    shared = shared_capacity_fact(row, on_date)
+    if is_shared_reference(row):
+        available = available and shared is not None
     if declared_scope:
         available = False
     semantic_scope_proven = (formal_context_valid and row.measurement_status == 'measured'
         and getattr(row.operation, 'calculation_uom_id', row.uom_id) == row.uom_id)
+    if is_shared_reference(row):
+        semantic_scope_proven = available
     if row.measurement_status == 'zero_capacity' or 'apsSourceRules' in conditions:
         proof = source_rules
         if proof is None and 'apsSourceRules' in conditions:
@@ -1627,6 +1642,9 @@ def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=No
             'capacityUsageScope': conditions['capacityUsageScope'],
             'independentApsSchedulingAllowed': False,
         })
+    if available and shared:
+        fact["sharedDailyCapacity"] = shared
+        fact["capacityAvailabilityLabel"] = "与同工作中心的适用工序、产品共用日产能"
     return fact
 
 
@@ -1874,9 +1892,19 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
     }
     result = []
     counts = Counter()
+    from .shared_work_center_capacity import for_step, is_shared_reference
     if not steps: counts["ROUTING_STEPS_MISSING"] = 1
     for step in steps:
         operation = step.operation
+        rows = ([row for row in _raw_read['capacities'] if row.company_id == company_id
+            and row.product_type_id == product_type.pk and row.operation_id == operation.pk
+            and row.time_basis == 'day' and row.time_basis_quantity == 1]
+            if _raw_read is not None else list(StandardCapacity.objects.filter(
+                company_id=company_id, product_type=product_type, operation=operation,
+                time_basis='day', time_basis_quantity=1,
+            ).select_related('product_type', 'uom', 'operation', 'work_center'))) if product_type else []
+        rows = for_step(rows, routing_version, operation.pk, on_date)
+        shared_scope = bool(rows and is_shared_reference(rows[0]))
         step_plan = _plan_for_step(production_plan, step.pk) if production_plan is not None else None
         selected = source_selection(step_plan) if step_plan is not None else None
         applicability = deepcopy(_prepared['context'][6]) if _prepared is not None else RoutingStepApplicabilityResolver.resolve(
@@ -1910,7 +1938,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
         if preparation_source is not None:
             date_mode = AUXILIARY_DATE_MODE
             source_conflict_label = '原始产能来源保留；当前精确范围采用已保存0裁决，正式投入来源、需求及负荷门禁仍保留'
-        elif source_rules['status'] == 'VALID' and 'objectApplicability' in applicability:
+        elif not shared_scope and source_rules['status'] == 'VALID' and 'objectApplicability' in applicability:
             manifest = source_rules['manifest']
             if object_pending:
                 source_conflict_label = '对象适用性证据待定，产能来源空白或配套声明不能替代精确对象结论'
@@ -1922,7 +1950,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                     source_conflict_label = '精确对象已全部正式排除；通用配套声明不改变本次对象结论'
                 else:
                     date_mode = AUXILIARY_DATE_MODE
-        elif source_rules['status'] == 'VALID':
+        elif not shared_scope and source_rules['status'] == 'VALID':
             manifest = source_rules['manifest']
             if operation.pk in manifest['nonApplicableOperationIds']:
                 if applicability['result'] == 'REQUIRED':
@@ -2017,13 +2045,17 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                 candidates.setdefault(w.pk, {"id": w.pk, "code": w.code, "name": w.name,
                     "workshopId": w.workshop_id, "source": source, "role": role,
                     "calendar": Rules._calendar_fact(w)})
-        add(step.work_center, "RoutingStep.work_center", "direct")
-        add(operation.work_center, "Process.work_center", "default")
-        relations = ([rel for rel in _raw_read['capabilities'] if rel.operation_id == operation.pk]
-            if _raw_read is not None else WorkCenterOperationCapability.objects.filter(operation=operation).select_related("work_center"))
-        for rel in relations:
-            if Rules._active_on(rel, on_date):
-                add(rel.work_center, f"WorkCenterOperationCapability:{rel.pk}", rel.assignment_role)
+        if shared_scope:
+            for capacity in rows:
+                add(capacity.work_center, "StandardCapacity.sharedDailyCapacity", "primary")
+        else:
+            add(step.work_center, "RoutingStep.work_center", "direct")
+            add(operation.work_center, "Process.work_center", "default")
+            relations = ([rel for rel in _raw_read['capabilities'] if rel.operation_id == operation.pk]
+                if _raw_read is not None else WorkCenterOperationCapability.objects.filter(operation=operation).select_related("work_center"))
+            for rel in relations:
+                if Rules._active_on(rel, on_date):
+                    add(rel.work_center, f"WorkCenterOperationCapability:{rel.pk}", rel.assignment_role)
         if date_mode == AUXILIARY_DATE_MODE:
             auxiliary_rows = [row for row in source_rules['capacityRows'] if row.operation_id == operation.pk]
             if not any(row.work_center_id in candidates for row in auxiliary_rows):
@@ -2046,13 +2078,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                 'blockerCodes': blockers, 'blockerLabels': [labels[x] for x in blockers],
             })
             continue
-        capacities = ([row for row in _raw_read['capacities'] if row.company_id == company_id
-            and row.product_type_id == product_type.pk and row.operation_id == operation.pk
-            and row.work_center_id in candidates and row.time_basis == 'day' and row.time_basis_quantity == 1]
-            if _raw_read is not None else list(StandardCapacity.objects.filter(
-                company_id=company_id, product_type=product_type, operation=operation,
-                work_center_id__in=candidates, time_basis='day', time_basis_quantity=1,
-            ).select_related('product_type', 'uom', 'operation'))) if product_type else []
+        capacities = [row for row in rows if row.work_center_id in candidates]
         facts = [capacity_fact(row, on_date, source_rules=source_rules) for row in capacities]
         available = [row for row, fact in zip(capacities, facts) if fact["available"]]
         duplicate_resource = any(n > 1 for n in Counter(r.work_center_id for r in available).values())

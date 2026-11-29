@@ -847,8 +847,24 @@ def _consume(rows, duration, earliest, interruptible, *, minimum=Decimal(0)):
     return None, None
 
 
+def _limit_shared_processing(available, occupied, *, maximum_minutes, not_before):
+    used = {}
+    for start, end, day, _ in occupied:
+        used[day] = used.get(day, Decimal(0)) + _minutes(start, end)
+    limited = []
+    for start, end, day, paths in sorted(available):
+        start = max(start, not_before)
+        if start >= end:
+            continue
+        minutes = min(maximum_minutes - used.get(day, Decimal(0)), _minutes(start, end))
+        if minutes > 0:
+            limited.append((start, min(end, start + _duration_delta(minutes)), day, paths))
+            used[day] = used.get(day, Decimal(0)) + minutes
+    return limited
+
+
 def preview_operation_time(window, *, demand_quantity, capacity_quantity, basis, standard_day_minutes,
-                           not_before, company_id, work_center_id, bookings=None):
+                           not_before, company_id, work_center_id, bookings=None, shared_day_limit=None):
     """Stage a single-step sequential preview; publish no partial occupancy.
 
     A successful caller may pass the returned bookings to its next step.  The
@@ -903,6 +919,9 @@ def preview_operation_time(window, *, demand_quantity, capacity_quantity, basis,
             available = processing if name == "processing" else resource
             if phase["occupancy"] != "WORK_TIME_ONLY":
                 available = _remove(available, [(a, b) for a, b, *_ in staged])
+            if name == "processing" and shared_day_limit is not None:
+                available = _limit_shared_processing(available, staged,
+                    maximum_minutes=Decimal(shared_day_limit), not_before=current)
             minimum = Decimal(settings.get("minimumContinuousMinutes", "0"))
             can_interrupt = settings["interruptible"]
             if name == "processing":
