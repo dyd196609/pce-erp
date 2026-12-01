@@ -27,8 +27,10 @@ def _issue(code, label, **details):
 def _known_issue(error, **details):
     if not isinstance(error, ValidationError) and not hasattr(error, "code"):
         raise error
+    from pde.daily_capacity_service import DailyCapacityError
+    label = str(error) if isinstance(error, DailyCapacityError) else getattr(error, "message", None)
     return _issue(getattr(error, "code", None) or "WORK_ORDER_SOURCE_UNPROVEN",
-        getattr(error, "message", None) or "正式来源校验未通过。", **details)
+        label or "正式来源校验未通过。", **details)
 
 def _frozen_structure_issues(schedule):
     steps = schedule["steps"]
@@ -47,6 +49,70 @@ def _frozen_structure_issues(schedule):
                 return [_issue("WORK_ORDER_NULL_SEMANTICS_INVALID", "非定量节点存在不应生成的加工占用。", stepId=step["rootStepId"])]
     return []
 
+def _verify_phase_sum_step(reader, plan, actual_step, frozen, saved_step):
+    from pde.daily_capacity_views import validate_capability_window
+    from pde.formal_plan_date_preview_service import phase_sum_capacity_basis
+    from pde.manufacturing_time_calculation import convert_phase_sum_time
+    from pde.shared_work_center_capacity import order_capacity_fact
+
+    rule = saved_step.get("workTimeRule")
+    if (not rule or rule != frozen.get("workTimeRule") or frozen.get("dependencyOnly")
+            or frozen.get("applicability", {}).get("result") != "REQUIRED"):
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_RULE_MISMATCH", "必经工序冻结的准备加转运工时规则缺失或不一致。")
+    order_date = plan.planning_requirement.demand.sales_order_item.sales_order.order_date
+    standard = reader.order_standard(order_date)
+    capacity, fact, basis, minutes = phase_sum_capacity_basis(saved_step, reader=reader,
+        company_standard=standard, order_date=order_date, start_date=plan.planned_start_date)
+    if (capacity.pk != frozen.get("standardCapacityId") or capacity.operation_id != actual_step.operation_id
+            or capacity.work_center_id != frozen.get("workCenterId")):
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_SCOPE_MISMATCH", "冻结工时依据未引用本工序及其实际工作中心。")
+    policy, _ = standard
+    expected_policy = {"id": policy["id"], "code": policy["code"], "effectiveFrom": policy["effectiveFrom"],
+        "salesOrderDate": order_date.isoformat()}
+    if frozen.get("newOrderStandardDayPolicy") != expected_policy or Decimal(frozen["standardDayMinutes"]) != Decimal(minutes):
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_STANDARD_DAY_CHANGED", "订单业务日的标准生产日或净加工分钟与冻结值不一致。")
+
+    for name, label in (("preparation", "准备"), ("transfer", "转运")):
+        field = f"{name}_days"
+        step_days = getattr(actual_step, field)
+        capacity_days = getattr(capacity, field)
+        current = step_days if step_days is not None else capacity_days
+        if current is None:
+            raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_TIME_MISSING", f"缺少{label}时间的正式依据。")
+        selection = {"stepDays": str(step_days) if step_days is not None else None,
+            "standardCapacityDays": [{"standardCapacityId": capacity.pk, "days": str(capacity_days) if capacity_days is not None else None}],
+            "selectedDays": str(current), "source": "RoutingStep" if step_days is not None else "StandardCapacity",
+            "sourceId": actual_step.pk if step_days is not None else capacity.pk, "timeUnit": "DAY"}
+        if (selection != frozen.get("timeSelection", {}).get(name)
+                or selection != saved_step.get("timeSelection", {}).get(name)
+                or str(current) != saved_step.get(f"{name}Days")):
+            raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_SOURCE_CHANGED", f"{label}时间实际为 {current} 天，与冻结的取值或来源不一致。")
+
+    converted = convert_phase_sum_time(basis=basis["payload"], standard_day_minutes=minutes)
+    if not converted["ready"]:
+        issue = converted["errors"][0]
+        raise PlanningBusinessError(issue["code"], issue.get("message") or "准备加转运工时依据未通过校验。")
+    expected = {"preparation": converted["preparation"]["minutes"], "processing": converted["processingMinutes"],
+        "transfer": converted["transfer"]["minutes"]}
+    phases = frozen["phases"]
+    if [row["phase"] for row in phases] != list(expected):
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_PHASES_MISSING", "冻结排程缺少准备、加工、转运三段工时。")
+    for phase, label in zip(phases, ("准备", "加工", "转运")):
+        name = phase["phase"]
+        value = expected[name]
+        if (frozen.get(f"{name}Minutes") is None or Decimal(frozen[f"{name}Minutes"]) != Decimal(value)
+                or Decimal(phase["minutes"]) != Decimal(value)):
+            raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_MINUTES_CHANGED", f"{label}工时应为 {value} 分钟，与冻结值不一致。")
+    total = sum(Decimal(value) for value in expected.values())
+    if frozen.get("totalWorkMinutes") is None or Decimal(frozen["totalWorkMinutes"]) != total:
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_TOTAL_CHANGED", f"三段工时合计应为 {total} 分钟，与冻结值不一致。")
+
+    days = sorted({part["productionDate"] for phase in phases for part in phase["allocations"]})
+    if any(order_capacity_fact(capacity, date.fromisoformat(day)) != fact["orderCapacityDecision"] for day in days):
+        raise PlanningBusinessError("WORK_ORDER_PHASE_SUM_PERIOD_CHANGED", "冻结生产日超出该工时规则的有效范围。")
+    validate_capability_window(saved_step, capacity, [{"date": day} for day in days])
+
+
 def _current_source_checks(actor, plan, schedule):
     from pde.plan_step_context_service import resolve_step_context, version_fact
     from pde.operation_requirement_service import _source_read_cache, process_demand_for_plan
@@ -54,9 +120,11 @@ def _current_source_checks(actor, plan, schedule):
     from pde.manufacturing_time_policy_service import resolve_scope, physical_hash
     from pde.operation_input_preparation_service import resolve_capacity_consumption_reference
     from pde.daily_capacity_service import _current_plan_capacity
+    from pde.formal_plan_date_preview_service import _PolicyReader
     from pde.models import WorkCenter
 
     issues, rows = [], []
+    policy_reader = None
     cache = _source_read_cache(actor, None)
     source_row = FormalProductionSchedule.objects.get(pk=schedule["id"], company_id=actor.company_id,
         production_plan_id=plan.pk)
@@ -104,8 +172,13 @@ def _current_source_checks(actor, plan, schedule):
                     or bridge is None and frozen_quantity is not None):
                 raise PlanningBusinessError("WORK_ORDER_ALLOCATED_LOAD_CHANGED",
                     "当前有效投产量或单位与排程冻结依据不一致，不能用旧工期接收。")
-            if frozen.get("standardCapacityId") is not None:
-                matches = [fact for fact in capacity_steps.get(step_id, {}).get("dailyCapacity", [])
+            saved_step = capacity_steps.get(step_id, {})
+            if frozen.get("workTimeRule") or saved_step.get("workTimeRule"):
+                if policy_reader is None:
+                    policy_reader = _PolicyReader(actor)
+                _verify_phase_sum_step(policy_reader, plan, actual_step, frozen, saved_step)
+            elif frozen.get("standardCapacityId") is not None:
+                matches = [fact for fact in saved_step.get("dailyCapacity", [])
                     if fact["id"] == frozen["standardCapacityId"]]
                 if len(matches) != 1:
                     raise PlanningBusinessError("WORK_ORDER_CAPACITY_FACT_UNPROVEN", "冻结版本缺少选中产能的完整原生事实。")

@@ -119,12 +119,30 @@ export function createWorkshopReceptionController({ state, api, owner, companyId
     if(state.facts)state.lastReadDisplay=state.facts
     state.facts = null; state.factLoadFacts = null; state.error = ''; state.readState = 'loading';if(!pending)state.message=''
     try {
-      const response = await api.getWorkOrderWorkshopReception({...(planId?{productionPlanId:Number(planId)}:{}),...(allowLatest?{locateOwnLatestFormalAction:1}:{})})
-      if (!current()) return false
-      const validated=validateWorkshopReceptionResponse(response, { companyId: Number(companyId()),userId:Number(userId())||null,allowLatestFormalLocation:allowLatest,productionPlanId: planId ? Number(planId) : null })
+      const expected = { companyId: Number(companyId()), userId: Number(userId()) || null,
+        allowLatestFormalLocation: allowLatest, productionPlanId: planId ? Number(planId) : null }
+      let validated, locationFailure
+      try {
+        const response = await api.getWorkOrderWorkshopReception({
+          ...(planId ? { productionPlanId: Number(planId) } : {}),
+          ...(allowLatest ? { locateOwnLatestFormalAction: 1 } : {}),
+        })
+        if (!current()) return false
+        validated = validateWorkshopReceptionResponse(response, expected)
+      } catch (error) {
+        const failure = error?.factLoadFacts
+        if (!current() || planId || !allowLatest || failure?.apiUrl !== workshopReceptionApiUrl
+          || failure.httpStatus !== 409 || failure.errorCode !== 'WORKSHOP_RECEPTION_LOCATOR_PROOF_UNVERIFIED') throw error
+        locationFailure = failure.errorMessage
+        state.lastReadDisplay = null
+        const directory = await api.getWorkOrderWorkshopReception()
+        if (!current()) return false
+        validated = validateWorkshopReceptionResponse(directory, { ...expected, allowLatestFormalLocation: false })
+      }
       if(!planId&&validated.facts.viewLocationSuggestion)state.selectedPlanId=String(validated.facts.productionPlanId)
       Object.assign(state,validated,{ readState: 'loaded' })
-      if(allowLatest)state.message=validated.facts.viewLocationStatusLabel||validated.facts.viewLocationSuggestion?.statusLabel||''
+      if (locationFailure) state.message = locationFailure + '请从当前有权查看的工单中明确选择。'
+      else if (allowLatest) state.message = validated.facts.viewLocationStatusLabel || validated.facts.viewLocationSuggestion?.statusLabel || ''
       state.lastReadDisplay = null; factOwner = identity
       if (pending) {
         const scope = state.facts.scopes.find(row => row.workshopId === pending.workshopId)

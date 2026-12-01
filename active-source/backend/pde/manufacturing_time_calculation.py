@@ -405,7 +405,7 @@ def normalize_policy_payload(kind, payload, *, strict=False):
     if kind not in KINDS:
         _issue(errors, "UNKNOWN_POLICY_KIND", "$", "未知制度配置类别")
     allowed = {
-        "SHARED_ARRANGEMENT": {"timezone", "patterns", "weeklyPatterns", "exceptions"},
+        "SHARED_ARRANGEMENT": {"timezone", "patterns", "weeklyPatterns", "exceptions", "newOrderStandardDay"},
         "WC_APPLICATION": {"mode", "patterns", "weeklyPatterns", "exceptions"},
         "OPERATION_RESTRICTION": {"patterns", "weeklyPatterns", "exceptions", "interruptible", "minimumContinuousMinutes"},
         "CAPACITY_TIME_BASIS": {"standardDaySource", "standardPattern", "conversionMode", "linearApproved", "processing",
@@ -415,6 +415,14 @@ def normalize_policy_payload(kind, payload, *, strict=False):
     if kind == "SHARED_ARRANGEMENT":
         _zone(canonical.get("timezone"), "$.timezone", errors)
         facts = _calendar_fields(canonical, errors)
+        if "newOrderStandardDay" in canonical:
+            if canonical["newOrderStandardDay"] is not True:
+                _issue(errors, "NEW_ORDER_STANDARD_DAY_SCOPE_INVALID", "$.newOrderStandardDay",
+                       "新订单标准日标记必须为 true")
+            minutes = facts.get("patterns", {}).get("NORMAL", {}).get("processing", {}).get("netMinutes")
+            if minutes is None or Decimal(str(minutes)) <= 0:
+                _issue(errors, "NEW_ORDER_STANDARD_DAY_MISSING", "$.patterns.NORMAL",
+                       "新订单标准日必须有正数的标准净加工分钟", incomplete=True)
     elif kind == "WC_APPLICATION":
         mode = _enum_value(canonical.get("mode"), "$.mode", errors)
         if mode not in {"INHERIT", "REPLACE_WORK_PATTERN"}:
@@ -872,6 +880,34 @@ def preview_operation_time(window, *, demand_quantity, capacity_quantity, basis,
     """
     converted = convert_capacity_time(demand_quantity=demand_quantity, capacity_quantity=capacity_quantity,
                                       basis=basis, standard_day_minutes=standard_day_minutes)
+    return _schedule_operation_phases(window, converted, basis=basis, standard_day_minutes=standard_day_minutes,
+        not_before=not_before, company_id=company_id, work_center_id=work_center_id, bookings=bookings,
+        shared_day_limit=shared_day_limit)
+
+
+def convert_phase_sum_time(*, basis, standard_day_minutes):
+    """Convert the approved preparation and transfer phases to work minutes."""
+    checked = normalize_policy_payload("CAPACITY_TIME_BASIS", basis, strict=True)
+    errors = deepcopy(checked["errors"])
+    _number(standard_day_minutes, "$.standardDayMinutes", errors, positive=True)
+    phases = checked["facts"]
+    processing = (str(Decimal(phases["preparation"]["minutes"]) + Decimal(phases["transfer"]["minutes"]))
+                  if not errors else None)
+    return dict(contractVersion=CONTRACT, ready=not errors, errors=errors,
+        productionStandardDays=None, processingMinutes=processing,
+        preparation=phases.get("preparation"), transfer=phases.get("transfer"), businessWriteCount=0)
+
+
+def preview_phase_sum_time(window, *, basis, standard_day_minutes, not_before,
+                           company_id, work_center_id, bookings=None):
+    """Schedule time from two confirmed phases without fabricating demand or output."""
+    converted = convert_phase_sum_time(basis=basis, standard_day_minutes=standard_day_minutes)
+    return _schedule_operation_phases(window, converted, basis=basis, standard_day_minutes=standard_day_minutes,
+        not_before=not_before, company_id=company_id, work_center_id=work_center_id, bookings=bookings)
+
+
+def _schedule_operation_phases(window, converted, *, basis, standard_day_minutes,
+                               not_before, company_id, work_center_id, bookings, shared_day_limit=None):
     errors = deepcopy(converted["errors"])
     original_bookings = deepcopy(bookings) if isinstance(bookings, dict) else {}
     output = {**converted, "ready": False, "phases": [], "start": None, "end": None,

@@ -5,7 +5,7 @@ The anchor is proven, while affected objects are deliberately not claimed.
 Persistence and its entire independent proof remain owned by the native input
 preparation service. This contract cannot trigger work or quantify a workload.
 """
-from copy import deepcopy
+from copy import copy, deepcopy
 
 from django.db import transaction
 
@@ -45,7 +45,6 @@ def _preparation_plan_hash(plan, exact_scope):
     every other concrete field must still match the original frozen hash.
     Scheduling continues to evaluate the current date and current resources.
     """
-    from copy import copy
     from datetime import date
     from . import operation_requirement_service as native
     from . import operation_input_preparation_service as prep
@@ -219,6 +218,7 @@ def build_conditional_context(*, user, exact_scope, lock=False, mode=None,
             'base': base, 'baseline': baseline, 'item': item, 'step': step}, kind=kind,
             original=original, statistical_routing_step_id=statistical_routing_step_id,
             standard_capacity_id=standard_capacity_id, lock=lock)
+        context['anchorHashes']['operation'] = references['operationAnchorHash']
         context.update(contractVersion=QUANTITY_CONTRACT, scopeType=QUANTITY_COVERAGE['scopeType'],
             objectCoverage=deepcopy(QUANTITY_COVERAGE), quantityPolicyReferences={
                 'statisticalUomReference': {'referenceType': 'ROUTE_STEP_SOURCE_CONFIGURATION',
@@ -243,6 +243,38 @@ def build_quantity_policy_context(*, user, exact_scope, statistical_routing_step
     return build_conditional_context(user=user, exact_scope=exact_scope, lock=lock, mode=QUANTITY_MODE,
         statistical_routing_step_id=statistical_routing_step_id, standard_capacity_id=standard_capacity_id,
         read_cache=read_cache)
+
+
+def _quantity_reference_operation(scope, process, capacity, *, lock):
+    """Recover an audited operation anchor on read when resource defaults changed."""
+    from . import operation_input_preparation_service as prep
+    from .operation_requirement_service import _proof_record_hash
+
+    if lock or capacity is None or capacity.measurement_status != 'zero_capacity' or (
+            process.calculation_uom_id == capacity.uom_id
+            and process.work_center_id == capacity.work_center_id):
+        return process
+    saved = saved_for_scope(scope)
+    if saved is None or not is_quantity_basis(saved.business_basis):
+        return process
+    identity = saved.creation_write_request.source_identity
+    metadata = identity.audit_metadata
+    context = metadata.get('context') if isinstance(metadata, dict) else None
+    if (not isinstance(context, dict) or context.get('exactScope') != scope
+            or prep._hash(context) != saved.context_hash
+            or identity.source_fingerprint != saved.context_hash
+            or not isinstance(context.get('quantityPolicyReferenceProofs'), dict)
+            or not isinstance(context.get('anchorHashes'), dict)
+            or context.get('quantityPolicyReferenceProofs', {}).get('capacityRecordHash')
+                != _proof_record_hash(capacity)):
+        return process
+    frozen = copy(process)
+    frozen.work_center_id = capacity.work_center_id
+    frozen.calculation_uom_id = capacity.uom_id
+    frozen.calculation_basis = capacity.uom.dimension
+    if context.get('anchorHashes', {}).get('operation') != _proof_record_hash(frozen):
+        return process
+    return frozen
 
 
 def quantity_references(*, scope, native, kind, original, statistical_routing_step_id,
@@ -298,9 +330,10 @@ def quantity_references(*, scope, native, kind, original, statistical_routing_st
     capacity = capacities.first()
     source_rules = capacity_source_rules(kind, company_id=scope['companyId'], on_date=operation._today())
     target = native['step']
+    anchored_operation = _quantity_reference_operation(scope, target.operation, capacity, lock=lock)
     if (capacity is None or not operation._active(capacity)
             or capacity.operation_id != target.operation_id or capacity.product_type_id != kind.pk
-            or capacity.uom_id != target.operation.calculation_uom_id
+            or capacity.uom_id != anchored_operation.calculation_uom_id
             or capacity.measurement_status != 'zero_capacity' or capacity.quantity != Decimal(0)
             or capacity.time_basis != 'day' or capacity.time_basis_quantity != Decimal(1) or capacity.time_unit != 'DAY'
             or not capacity.work_center_id or not operation._active(capacity.work_center)
@@ -308,7 +341,7 @@ def quantity_references(*, scope, native, kind, original, statistical_routing_st
             or not capacity.work_center.workshop_id or not operation._active(capacity.work_center.workshop)
             or capacity.work_center.workshop.company_id != scope['companyId']
             or target.work_center_id and target.work_center_id != capacity.work_center_id
-            or target.operation.work_center_id and target.operation.work_center_id != capacity.work_center_id
+            or anchored_operation.work_center_id and anchored_operation.work_center_id != capacity.work_center_id
             or source_rules.get('status') != 'VALID'
             or target.operation_id not in source_rules.get('manifest', {}).get('auxiliaryOperationIds', [])
             or capacity.pk not in {row.pk for row in source_rules.get('capacityRows', [])}):
@@ -318,7 +351,8 @@ def quantity_references(*, scope, native, kind, original, statistical_routing_st
             or capacity_read['capacitySemantics'].get('meaningCode') != 'NON_QUANTIFIED'):
         prep._fail('QUANTITY_POLICY_CAPACITY_INVALID', '正式配套0产能的独立来源证明无效')
     proof_hash = prep._hash(proof)
-    return {'statisticalUomReference': {'uomId': unit.pk, 'uomCode': unit.code, 'uomLabel': unit.name,
+    return {'operationAnchorHash': operation._proof_record_hash(anchored_operation),
+        'statisticalUomReference': {'uomId': unit.pk, 'uomCode': unit.code, 'uomLabel': unit.name,
         'sourceCompanyId': scope['companyId'], 'sourceProductionPlanId': scope['productionPlanId'],
         'sourceRoutingVersionId': scope['routingVersionId'], 'sourceRoutingStepId': source_step.pk,
         'sourceOperationId': source_step.operation_id, 'statusLabel': '统计单位引用同路线有效正式来源配置',

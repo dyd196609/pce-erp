@@ -119,6 +119,23 @@ def scoped_capacity_semantics(*, scope, applicability, source_rules, capacity_fa
     if state == 'REQUIRED' and len(shared) == len(capacity_facts) == 1:
         return capacity_tristate_semantics(source_value=shared[0]['quantity'], source_scope_proven=True,
             measurement_status='measured', quantitative_occupancy_allowed=True, **common)
+    approved = [fact for fact in capacity_facts if fact.get('orderCapacityDecision')]
+    if state == 'REQUIRED' and len(approved) == len(capacity_facts) == 1:
+        fact = approved[0]
+        if fact['orderCapacityDecision']['quantified']:
+            return capacity_tristate_semantics(source_value=fact['quantity'], source_scope_proven=True,
+                measurement_status='measured', quantitative_occupancy_allowed=fact['available'], **common)
+        rule = fact['orderCapacityDecision'].get('workTimeRule')
+        result = dict(capacity_tristate_semantics(source_value=None,
+            conflict_code='CAPACITY_DAILY_OUTPUT_UNQUANTIFIED', **common),
+            statusLabel='本单经过，日产量已确认无法统计，工时待定',
+            sourceStatusLabel='当前企业裁决已入主档，日产量留空', passesOperation=True)
+        if rule:
+            result.update(valid=True, conflictCode=None, meaningCode='PHASE_SUM_WORK_TIME', workTimeRule=rule,
+                statusLabel='本单经过，按准备和转运时间计算工时',
+                independentDurationAllowed=True,
+                preparationTransferPolicyLabel='加工按准备时间加转运时间计算，三段时间各计一次')
+        return result
     manifest = source_rules.get('manifest', {})
     valid_source = source_rules.get('status') == 'VALID'
     operation_id = scope.get('operationId')
@@ -309,11 +326,11 @@ def capacity_source_rules(product_type, *, company_id, on_date, read_cache=None)
     # applicability contract. Prove every declaration before excluding it;
     # unknown or forged JSON labels invalidate the source facts.
     from .manufacturing_capacity_scope import capacity_usage_scope_proof
-    from .shared_work_center_capacity import is_shared_reference, historical_auxiliary_unit_matches
+    from .shared_work_center_capacity import ORDER_DECISION, is_shared_reference, historical_auxiliary_unit_matches
     legacy_rows = []
     for row in rows:
-        if is_shared_reference(row):
-            # The new APS applicability does not alter the original matrix.
+        if is_shared_reference(row) or ORDER_DECISION in (row.conditions or {}):
+            # Later capacity decisions do not rewrite the original matrix.
             continue
         try:
             scope = (capacity_usage_scope_proof(row, read_cache=read_cache) if read_cache is not None
@@ -909,7 +926,9 @@ def _empty_load_policy(source_read):
     from .operation_workload_source_service import _waiting_trigger, _non_separate_quantity_policy
     scope, applicability = source_read.get('scope', {}), source_read.get('applicability') or {}
     policy = _waiting_trigger(applicability)
-    quantity_policy = _non_separate_quantity_policy(source_read.get('inputPreparation'), scope, applicability)
+    quantity_policy = None
+    if source_read.get('capacitySemantics', {}).get('conflictCode') != 'CAPACITY_DAILY_OUTPUT_UNQUANTIFIED':
+        quantity_policy = _non_separate_quantity_policy(source_read.get('inputPreparation'), scope, applicability)
     if applicability.get('result') == 'NOT_APPLICABLE':
         bucket_code, code, label = 'NOT_APPLICABLE', 'NOT_APPLICABLE_VERIFIED', '本步骤正式不适用已核验，无需独立需求和分配'
     elif policy is not None:
@@ -1451,7 +1470,10 @@ class AllocatedLoadCapacityReadinessService:
                 for fact in step['dailyCapacity']:
                     selected_reference = (consumption_reference if consumption_reference is not None
                         and fact['id'] == consumption_reference['capacityReference']['standardCapacityId'] else None)
-                    if (not fact['available'] and selected_reference is None) or fact['id'] not in allowed_capacities:
+                    previous_id = fact.get('orderCapacityDecision', {}).get('replacesStandardCapacityId')
+                    matches_load = fact['id'] in allowed_capacities or (
+                        previous_id is not None and previous_id in allowed_capacities)
+                    if (not fact['available'] and selected_reference is None) or not matches_load:
                         continue
                     capacity_kwargs = ({'source_rules_cache': read_cache, 'read_user': user}
                         if _prepared is not None else {})
@@ -1552,7 +1574,7 @@ def working_date_window(*, start_date, duration, calendar, daily_bookings=None, 
 
 def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=None):
     from .routing_planning_readiness_service import RoutingPlanningReadinessService as Rules
-    from .shared_work_center_capacity import is_shared_reference, shared_capacity_fact
+    from .shared_work_center_capacity import ORDER_DECISION, is_shared_reference, shared_capacity_fact, order_capacity_fact
     on_date = on_date or date.today()
     formal_context_valid = bool(Rules._active_on(row, on_date) and row.effective_from and row.product_type_id
                      and Rules._active_on(row.product_type, on_date)
@@ -1572,6 +1594,9 @@ def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=No
     conditions = row.conditions if isinstance(getattr(row, 'conditions', None), dict) else {}
     declared_scope = 'capacityUsageScope' in conditions
     shared = shared_capacity_fact(row, on_date)
+    decision = order_capacity_fact(row, on_date) if formal_context_valid else None
+    if ORDER_DECISION in conditions:
+        available = bool(available and decision and decision['quantified'])
     if is_shared_reference(row):
         available = available and shared is not None
     if declared_scope:
@@ -1642,6 +1667,12 @@ def capacity_fact(row, on_date=None, *, source_rules=None, source_rules_cache=No
             'capacityUsageScope': conditions['capacityUsageScope'],
             'independentApsSchedulingAllowed': False,
         })
+    if decision:
+        fact["orderCapacityDecision"] = decision
+        if not decision["quantified"]:
+            fact["statusLabel"] = "已确认无法统计日产量"
+            fact["capacitySemantics"].update(conflictCode="CAPACITY_DAILY_OUTPUT_UNQUANTIFIED",
+                statusLabel=fact["statusLabel"], sourceStatusLabel="企业已确认，日产量留空")
     if available and shared:
         fact["sharedDailyCapacity"] = shared
         fact["capacityAvailabilityLabel"] = "与同工作中心的适用工序、产品共用日产能"
@@ -1882,6 +1913,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
         "CAPACITY_PRODUCT_TYPE_MISSING": "日产能产品类型未维护或存在歧义",
         "WORK_CENTER_CANDIDATE_MISSING": "候选工作中心未维护",
         "DAILY_CAPACITY_MISSING": "对应产品类型/工序的有效日产能未维护",
+        "CAPACITY_DAILY_OUTPUT_UNQUANTIFIED": "本单经过，企业已确认无法统计日产量，不能计算工时或保存该排程",
         "DAILY_CAPACITY_AMBIGUOUS": "同资源存在多个有效日产能事实",
         "PREPARATION_DAYS_MISSING": "准备时间（天）未维护",
         "TRANSFER_DAYS_MISSING": "转运时间（天）未维护",
@@ -1892,7 +1924,14 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
     }
     result = []
     counts = Counter()
-    from .shared_work_center_capacity import for_step, is_shared_reference
+    from .shared_work_center_capacity import for_step, is_shared_reference, order_capacity_fact
+    instance = order_engineering_instance
+    if instance is None and manufacturing_output is not None:
+        instance = manufacturing_output.order_engineering_instance
+    item = instance.sales_order_item if instance is not None else None
+    if item is None and production_plan is not None and production_plan.planning_requirement_id:
+        item = production_plan.planning_requirement.demand.sales_order_item
+    order_date = item.sales_order.order_date if item is not None else None
     if not steps: counts["ROUTING_STEPS_MISSING"] = 1
     for step in steps:
         operation = step.operation
@@ -1903,8 +1942,8 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                 company_id=company_id, product_type=product_type, operation=operation,
                 time_basis='day', time_basis_quantity=1,
             ).select_related('product_type', 'uom', 'operation', 'work_center'))) if product_type else []
-        rows = for_step(rows, routing_version, operation.pk, on_date)
-        shared_scope = bool(rows and is_shared_reference(rows[0]))
+        rows = for_step(rows, routing_version, operation.pk, on_date, order_date=order_date)
+        revised_scope = bool(rows and (is_shared_reference(rows[0]) or order_capacity_fact(rows[0], on_date)))
         step_plan = _plan_for_step(production_plan, step.pk) if production_plan is not None else None
         selected = source_selection(step_plan) if step_plan is not None else None
         applicability = deepcopy(_prepared['context'][6]) if _prepared is not None else RoutingStepApplicabilityResolver.resolve(
@@ -1920,7 +1959,8 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
         source_conflict_label = ''
         manifest = source_rules.get('manifest', {})
         preparation_source = None
-        if step.pk in preparation_steps and applicability['result'] == 'REQUIRED':
+        if (step.pk in preparation_steps and applicability['result'] == 'REQUIRED'
+                and not any(row.measurement_status == 'not_determinable' and order_capacity_fact(row, on_date) for row in rows)):
             # Reuse the authorized formal reader and its exact-scope ruling
             # selector. Never trust a caller-supplied preparation dictionary
             # or let a capacity ruling decide whether objects must pass.
@@ -1938,7 +1978,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
         if preparation_source is not None:
             date_mode = AUXILIARY_DATE_MODE
             source_conflict_label = '原始产能来源保留；当前精确范围采用已保存0裁决，正式投入来源、需求及负荷门禁仍保留'
-        elif not shared_scope and source_rules['status'] == 'VALID' and 'objectApplicability' in applicability:
+        elif not revised_scope and source_rules['status'] == 'VALID' and 'objectApplicability' in applicability:
             manifest = source_rules['manifest']
             if object_pending:
                 source_conflict_label = '对象适用性证据待定，产能来源空白或配套声明不能替代精确对象结论'
@@ -1950,7 +1990,7 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                     source_conflict_label = '精确对象已全部正式排除；通用配套声明不改变本次对象结论'
                 else:
                     date_mode = AUXILIARY_DATE_MODE
-        elif not shared_scope and source_rules['status'] == 'VALID':
+        elif not revised_scope and source_rules['status'] == 'VALID':
             manifest = source_rules['manifest']
             if operation.pk in manifest['nonApplicableOperationIds']:
                 if applicability['result'] == 'REQUIRED':
@@ -2045,9 +2085,10 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
                 candidates.setdefault(w.pk, {"id": w.pk, "code": w.code, "name": w.name,
                     "workshopId": w.workshop_id, "source": source, "role": role,
                     "calendar": Rules._calendar_fact(w)})
-        if shared_scope:
+        if revised_scope:
             for capacity in rows:
-                add(capacity.work_center, "StandardCapacity.sharedDailyCapacity", "primary")
+                source = "StandardCapacity.sharedDailyCapacity" if is_shared_reference(capacity) else "StandardCapacity.orderCapacityDecision"
+                add(capacity.work_center, source, "primary")
         else:
             add(step.work_center, "RoutingStep.work_center", "direct")
             add(operation.work_center, "Process.work_center", "default")
@@ -2084,32 +2125,39 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
         duplicate_resource = any(n > 1 for n in Counter(r.work_center_id for r in available).values())
         if product_type is None: blockers.append("CAPACITY_PRODUCT_TYPE_MISSING")
         if not candidates: blockers.append("WORK_CENTER_CANDIDATE_MISSING")
-        if not available: blockers.append("DAILY_CAPACITY_MISSING")
+        unquantified = [fact for fact in facts if fact.get("orderCapacityDecision", {}).get("quantified") is False]
+        rule = (unquantified[0]["orderCapacityDecision"].get("workTimeRule")
+                if len(unquantified) == len(facts) == 1 else None)
+        if unquantified and not rule:
+            blockers.append("CAPACITY_DAILY_OUTPUT_UNQUANTIFIED")
+        elif not available and not rule:
+            blockers.append("DAILY_CAPACITY_MISSING")
+        time_capacities = capacities if rule else available
         if duplicate_resource: blockers.append("DAILY_CAPACITY_AMBIGUOUS")
         preparation = step.preparation_days
         transfer = step.transfer_days
-        if preparation is None and len(available) == 1: preparation = available[0].preparation_days
-        if transfer is None and len(available) == 1: transfer = available[0].transfer_days
+        if preparation is None and len(time_capacities) == 1: preparation = time_capacities[0].preparation_days
+        if transfer is None and len(time_capacities) == 1: transfer = time_capacities[0].transfer_days
         time_selection = {}
-        if single_step:
+        if single_step or rule:
             for name, field, selected in (('preparation', 'preparation_days', preparation),
                     ('transfer', 'transfer_days', transfer)):
                 explicit = getattr(step, field)
-                fallback = available[0] if explicit is None and len(available) == 1 else None
+                fallback = time_capacities[0] if explicit is None and len(time_capacities) == 1 else None
                 time_selection[name] = {
                     'stepDays': str(explicit) if explicit is not None else None,
                     'standardCapacityDays': [{'standardCapacityId': cap.pk,
                         'days': str(getattr(cap, field)) if getattr(cap, field) is not None else None}
-                        for cap in available],
+                        for cap in time_capacities],
                     'selectedDays': str(selected) if selected is not None else None,
                     'source': 'RoutingStep' if explicit is not None else 'StandardCapacity'
                         if fallback is not None and selected is not None else None,
                     'sourceId': step.pk if explicit is not None else fallback.pk
                         if fallback is not None and selected is not None else None,
                     'timeUnit': 'DAY'}
-        if preparation is None: blockers.append("PREPARATION_DAYS_MISSING")
-        if transfer is None: blockers.append("TRANSFER_DAYS_MISSING")
-        if not any(candidates[row.work_center_id]["calendar"]["ready"] for row in available):
+        if (rule or not unquantified) and preparation is None: blockers.append("PREPARATION_DAYS_MISSING")
+        if (rule or not unquantified) and transfer is None: blockers.append("TRANSFER_DAYS_MISSING")
+        if not unquantified and not any(candidates[row.work_center_id]["calendar"]["ready"] for row in available):
             blockers.append("MANUFACTURING_CALENDAR_MISSING")
         if applicability["result"] == NOT_APPLICABLE:
             blockers = [b for b in blockers if b in {"ROUTING_STEP_INACTIVE", "DEPENDENCY_REFERENCE_MISSING"}]
@@ -2129,9 +2177,10 @@ def _daily_capacity_readiness(routing_version, *, bom_version=None, on_date=None
             "dailyCapacity": facts, "capacities": facts, "candidateWorkCenters": list(candidates.values()), "equipment": [],
             "preparationDays": str(preparation) if preparation is not None else None,
             "transferDays": str(transfer) if transfer is not None else None,
-            **({'timeSelection': time_selection} if single_step else {}),
+            **({'timeSelection': time_selection} if single_step or rule else {}),
+            **({'workTimeRule': rule} if rule else {}),
             "timeUnit": "DAY", "timeUnitLabel": "天", "planningReady": not blockers,
-            "capacityDemandEvaluated": applicability["result"] != NOT_APPLICABLE,
+            "capacityDemandEvaluated": not rule and applicability["result"] != NOT_APPLICABLE,
             "blockerCodes": blockers, "blockerLabels": [labels[x] for x in blockers],
         })
     for projected_step in result:

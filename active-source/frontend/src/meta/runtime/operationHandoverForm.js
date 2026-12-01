@@ -15,8 +15,36 @@ const inputSlices = (rows,precision) => rows.filter(row => row.selected).map(row
   return { sliceId: id(row.sliceId, '真实投入份额'), expectedVersion: row.expectedVersion, quantity: quantity(row.quantity),
     evidenceReference: exactText(row.evidenceReference, '真实投入范围依据'), outputRange:{startAtom:String(begin),endAtom:String(end)} }
 })
+function outputCoverageIntent(form) {
+  const allocations = form.reportAllocations.filter(row => row.selected).map(row => {
+    const begin = BigInt(row.startAtom)
+    const count = decimalIntentAtoms(row.quantity, row.quantityPrecision)
+    if (count <= 0n) throw new Error('本次确认分量必须大于0。')
+    return { reportId: id(row.reportId, '正式报工'), startAtom: String(begin), endAtom: String(begin + count) }
+  })
+  if (!allocations.length) throw new Error('请明确选择正式报工的真实未定位范围并填写本次确认量。')
+  return allocations
+}
+
+export function buildOutputManifestPreparation(task, form) {
+  if (!task?.expectations || !task.batchManifestPreparation?.action?.enabled) throw new Error('当前任务未取得清单维护资格。')
+  return {
+    ...task.expectations,
+    batchLabel: exactText(form.batchLabel, '真实批次标识'),
+    range: exactText(form.scopeRange, '准确实物范围'),
+    reason: exactText(form.reason, '本次清单登记原因'),
+    reportAllocations: outputCoverageIntent(form),
+    items: form.manifestItems.map(item => ({
+      part: exactText(item.part, '板件名称'),
+      lengthMm: quantity(item.lengthMm),
+      widthMm: quantity(item.widthMm),
+      pieces: id(item.pieces, '正整数板件件数'),
+    })),
+  }
+}
+
 export function emptyHandoverForm() {
-  return { key: '', reason: '', occurredAt: '', batchLabel: '', scopeReference: '', scopeRange: '', quantity: '',
+  return { key: '', reason: '', occurredAt: '', batchLabel: '', scopeReference: '', scopeRange: '', quantity: '', manifestId: '', manifestItems: [],
     sourceWorkCenterId: '', rangeTargetMode:'', reportAllocations: [], inputAllocations: [], rangeAllocations: [], deliveries: [], receipts: [],
     inputPurpose: { enabled: false, taskId: '', operationId: '', workCenterId: '', reference: '' }, decision: '',
     previousHandoverId: '', exceptionId: '', exceptionKind: '', resolution: '', evidenceReference: '', sliceId: '',
@@ -33,20 +61,20 @@ export function buildHandoverPayload(facts, form) {
   const taskExpected = () => { if (!task?.expectations) throw new Error('本次任务未取得完整正式提交期望，不能按目录或旧事实补齐。'); return {...task.expectations} }
   if (['confirm', 'excess.report'].includes(key)) {
     if (task?.quantityApplicable !== true) throw new Error('本工序无独立统计量，不能填写本节点产量或用工程参考量创建产出。')
-    const manifest = { reference: exactText(form.scopeReference, '批次清单引用'), range: exactText(form.scopeRange, '准确实物范围') }
+    const source = key === 'confirm' ? task.batchManifestPreparation : null
+    const saved = source?.manifests?.find(row => row.available && row.id === Number(form.manifestId))
+    if (source?.required && !saved) throw new Error('请先保存并选择当前任务、当前报工的批次清单。')
+    const manifest = saved
+      ? { manifestId: saved.id, reference: saved.reference, range: saved.range }
+      : { reference: exactText(form.scopeReference, '批次清单引用'), range: exactText(form.scopeRange, '准确实物范围') }
     if (key==='confirm' && form.inputPurpose.enabled) manifest.inputPurpose = { taskId: id(form.inputPurpose.taskId, '投入目标任务'),
       operationId: id(form.inputPurpose.operationId, '投入目标工序'), workCenterId: id(form.inputPurpose.workCenterId, '投入目标工作中心'), reference: exactText(form.inputPurpose.reference, '投入用途依据') }
-    const payload = { ...taskExpected(), reason, occurredAt: occurredAt(), batchLabel: exactText(form.batchLabel, '真实批次标识'), scopeManifest: manifest }
+    const payload = { ...taskExpected(), reason, occurredAt: occurredAt(), batchLabel: saved?.batchLabel || exactText(form.batchLabel, '真实批次标识'), scopeManifest: manifest }
     const inputs = key==='confirm' ? inputSlices(form.inputAllocations,outputPrecision) : []; if (inputs.length) payload.inputAllocations = inputs
     if (key === 'excess.report') payload.quantity = quantity(form.quantity)
-    else {
-      payload.reportAllocations = form.reportAllocations.filter(row => row.selected).map(row => {
-        const begin = BigInt(row.startAtom), count = decimalIntentAtoms(row.quantity, row.quantityPrecision)
-        if (count <= 0n) throw new Error('本次确认分量必须大于0。')
-        return { reportId: id(row.reportId, '正式报工'), startAtom: String(begin), endAtom: String(begin + count) }
-      })
-      if (!payload.reportAllocations.length) throw new Error('请明确选择正式报工的真实未定位范围并填写本次确认量。')
-    }
+    else payload.reportAllocations = saved
+      ? saved.coverage.map(({reportId, startAtom, endAtom}) => ({reportId, startAtom, endAtom}))
+      : outputCoverageIntent(form)
     return payload
   }
   if (key === 'excess.review') {

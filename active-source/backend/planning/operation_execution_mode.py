@@ -162,6 +162,48 @@ def _result(operation, mode, *, ready, proof=None, issues=()):
         'resourceAdmissionSeparate': True, 'businessWriteCount': 0, 'auditWriteCount': 0}
 
 
+def _phase_sum_measurement(operation, scope):
+    from datetime import date
+    from pde.models import StandardCapacity
+    from pde.shared_work_center_capacity import (
+        NON_SEPARATE_MEASUREMENT, PHASE_SUM_RULE, execution_measurement_fact,
+    )
+
+    frozen = operation.source_snapshot.get('frozenStep', {})
+    time_rule = frozen.get('workTimeRule') or {}
+    capacity = frozen.get('applicableCapacity') or {}
+    if (time_rule.get('mode') != PHASE_SUM_RULE or operation.dependency_only
+            or any(value is not None for value in (operation.workload_quantity, operation.workload_uom_id,
+                capacity.get('quantity'), frozen.get('processDemandQuantity'), frozen.get('processDemandUomId')))
+            or capacity.get('id') != frozen.get('standardCapacityId')):
+        return None
+    preparation, processing, transfer, total = (
+        Decimal(frozen[key]) for key in ('preparationMinutes', 'processingMinutes', 'transferMinutes', 'totalWorkMinutes'))
+    if (not all(value.is_finite() and value >= 0 for value in (preparation, processing, transfer, total))
+            or processing != preparation + transfer or total != preparation + processing + transfer):
+        return None
+    identity = {'companyId': scope['companyId'], 'productTypeId': scope['productTypeId'],
+        'operationId': scope['operationId'], 'workCenterId': operation.work_center_id,
+        'standardCapacityId': capacity['id'], 'standardCapacityCode': capacity['code']}
+    order_date = date.fromisoformat(frozen['newOrderStandardDayPolicy']['salesOrderDate'])
+    fact = frozen.get('executionMeasurement')
+    if fact is None:
+        row = StandardCapacity.objects.select_related('company', 'operation', 'work_center').filter(
+            pk=capacity['id'], company_id=scope['companyId']).first()
+        if not row:
+            return None
+        fact = execution_measurement_fact(row, order_date, continuation_snapshot_hash=operation.snapshot_hash)
+        if not fact or fact.get('continuationSnapshotHash') != operation.snapshot_hash:
+            return None
+    if (any(fact.get(key) != value for key, value in identity.items())
+            or fact.get('plannedQuantityMode') != NON_SEPARATE_MEASUREMENT
+            or fact.get('completedQuantityMode') != NON_SEPARATE_MEASUREMENT
+            or not fact.get('approvalReference')
+            or ('continuationSnapshotHash' not in fact and date.fromisoformat(fact['effectiveFrom']) > order_date)):
+        return None
+    return fact
+
+
 def _classify_basis(operation, basis):
     """Classify only a native-verified scope, not arbitrary capacity facts."""
     app, prep = basis.get('applicability') or {}, basis.get('preparation') or {}
@@ -185,6 +227,11 @@ def _classify_basis(operation, basis):
             issues=[app.get('pendingReason') or '本工序适用性待确认或待实际触发，不能执行或推断免执行。'])
     if app.get('formalApplicabilityValidated') is not True:
         return _result(operation, PENDING, ready=False, issues=['本工序必须执行的正式适用性尚未核实。'])
+    measurement = _phase_sum_measurement(operation, scope)
+    if measurement is not None:
+        proof = _proof(operation, NON_QUANTIFIED_REQUIRED, basis)
+        proof.update(executionMeasurement=deepcopy(measurement), sourceAuthority='FORMAL_PHASE_SUM_EXECUTION_MEASUREMENT')
+        return _result(operation, NON_QUANTIFIED_REQUIRED, ready=True, proof=proof)
     policy = prep.get('quantityPolicy')
     from pde.operation_workload_source_service import _non_separate_quantity_policy
     quantity_policy = _non_separate_quantity_policy(prep, scope, app)
@@ -248,7 +295,7 @@ def resolve_operation_execution_mode(operation, *, actor=None):
         return _classify_basis(operation, _load_formal_mode_basis(operation, actor))
     except Exception as error:
         if not isinstance(error, (PlanningBusinessError, ValidationError, ObjectDoesNotExist,
-                KeyError, TypeError, ValueError, AttributeError)) and not hasattr(error, 'code'):
+                InvalidOperation, KeyError, TypeError, ValueError, AttributeError)) and not hasattr(error, 'code'):
             raise
         return _result(operation, PENDING, ready=False,
             issues=['正式执行模式来源未通过核验：' + str(getattr(error, 'message', None) or getattr(error, 'code', None) or type(error).__name__)])

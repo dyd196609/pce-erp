@@ -42,3 +42,26 @@ class OperationOutputConfirmView(OperationOutputFactsView):action='confirm';http
 class OperationOutputExcessReportView(OperationOutputConfirmView):action='excess.report'
 class OperationOutputExcessReviewView(OperationOutputConfirmView):action='excess.review'
 class OperationOutputCorrectionView(OperationOutputConfirmView):action='correct'
+
+
+class OperationOutputManifestView(OperationOutputFactsView):
+    http_method_names = ['post', 'options']
+
+    @routing_read_request
+    def post(self, request):
+        from .operation_output_manifest import save
+
+        try:
+            if request.query_params:
+                raise PlanningBusinessError('OUTPUT_QUERY_INVALID','清单保存不接受查询参数。',http_status=400)
+            with verification_context():
+                saved, created = save(user=request.user, payload=request.data)
+                facts = self.read(request, task_id=saved['taskId'])
+                facts['savedBatchManifestId'] = saved['id']
+                return self.result(facts,writes={'previewPreparationWriteCount':int(created),
+                    'businessWriteCount':0,'auditWriteCount':int(created),'stateTransitionWriteCount':int(created)})
+        except PlanningBusinessError as error:
+            return self.result(code=error.code,message=error.message,status=error.http_status)
+        except DatabaseError:
+            return self.result(code='OUTPUT_MANIFEST_RESULT_UNVERIFIED',
+                message='清单保存结果待核实，请刷新后回查原批次，暂勿再次提交。',status=503)

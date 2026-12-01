@@ -1,6 +1,6 @@
 from .enterprise_work_summary_views import EnterpriseWorkSummaryView
 from .operation_handover_views import OperationHandoverFactsView, OperationHandoverPrepareView, OperationHandoverDispatchView, OperationHandoverReceiveView, OperationHandoverCancelView, OperationHandoverForwardView, OperationHandoverReturnView, OperationHandoverInputConfirmView, OperationHandoverRangeReleaseView, OperationHandoverExceptionView, OperationHandoverExceptionConfirmView
-from .operation_output_views import OperationOutputFactsView, OperationOutputConfirmView, OperationOutputExcessReportView, OperationOutputExcessReviewView, OperationOutputCorrectionView
+from .operation_output_views import OperationOutputFactsView, OperationOutputConfirmView, OperationOutputExcessReportView, OperationOutputExcessReviewView, OperationOutputCorrectionView, OperationOutputManifestView
 from .operation_completion_views import OperationCompletionFactsView, OperationCompletionRequestView, OperationCompletionApproveView, OperationCompletionWithdrawReplaceView
 from django.urls import path
 from .finished_goods_views import FinishedGoodsFactsView,FinishedGoodsPrepareView,FinishedGoodsDispatchView,FinishedGoodsCancelView,FinishedGoodsReceiveView
@@ -51,6 +51,7 @@ urlpatterns = [
     path('operation-handovers/<int:handover_id>/cancel/', OperationHandoverCancelView.as_view()),
     path('operation-outputs/', OperationOutputFactsView.as_view(), name='planning-operation-output-facts'),
     path('operation-outputs/confirm/', OperationOutputConfirmView.as_view()),
+    path('operation-outputs/manifests/', OperationOutputManifestView.as_view()),
     path('operation-outputs/excess-reports/', OperationOutputExcessReportView.as_view()),
     path('operation-outputs/excess-reports/<int:output_id>/review/', OperationOutputExcessReviewView.as_view()),
     path('operation-outputs/corrections/', OperationOutputCorrectionView.as_view()),

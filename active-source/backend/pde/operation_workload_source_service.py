@@ -1136,6 +1136,8 @@ def _step_capacity_semantics(*, user, scope, applicability, source_rules, capaci
     facts = [capacity_fact(row, native._today(), source_rules=source_rules) for row in capacities]
     result = scoped_capacity_semantics(scope=scope, applicability=applicability,
         source_rules=source_rules, capacity_facts=facts)
+    if result.get('conflictCode') == 'CAPACITY_DAILY_OUTPUT_UNQUANTIFIED' or result.get('workTimeRule'):
+        return result, facts
     if _non_separate_quantity_policy(preparation, scope, applicability) is not None:
         # This policy references the existing capacity fact. Statistical UOM
         # does not replace that fact's original measurement or time basis.
@@ -1211,7 +1213,7 @@ def _read_step_metadata(*, user, context, scope, _read_cache=None):
     Cached JSON is copied in both directions; source/preparation/model objects
     are never shared with a caller. A failed read cannot seed a metadata proof.
     """
-    plan, _, _, _, step, kind, applicability = context
+    plan, _, item, _, step, kind, applicability = context
     on_date = native._today()
     key = _step_metadata_key(user, _read_cache, context, on_date)
     entry = _read_cache.get(key) if key is not None else None
@@ -1229,7 +1231,8 @@ def _read_step_metadata(*, user, context, scope, _read_cache=None):
     capacities = list(StandardCapacity.objects.filter(company_id=user.company_id, product_type_id=kind.pk,
         operation_id=step.operation_id).select_related('uom', 'product_type', 'operation', 'work_center'))
     from .shared_work_center_capacity import for_step
-    capacities = for_step(capacities, step.routing_version, step.operation_id, on_date)
+    capacities = for_step(capacities, step.routing_version, step.operation_id, on_date,
+        order_date=item.sales_order.order_date)
     semantics, facts = _step_capacity_semantics(user=user,
         scope={**scope, 'productTypeCode': kind.code, 'operationName': step.operation.name, 'sequence': step.sequence},
         applicability=applicability, source_rules=capacity_proof, capacities=capacities, preparation=preparation)
@@ -1687,6 +1690,7 @@ def read_route_overview(*, user, production_plan_id, include_workloads=False):
     centers = {row.pk: row for row in WorkCenter.objects.filter(company_id=company_id, pk__in=center_ids)}
     rows = []
     original_context = plan, output, item, base
+    from .shared_work_center_capacity import ORDER_DECISION, for_step, order_capacity_fact
     for root in steps:
         plan, output, item, base = original_context
         step, bound_applicability = root, None
@@ -1711,8 +1715,16 @@ def read_route_overview(*, user, production_plan_id, include_workloads=False):
                 manufacturing_output=output, read_cache=cache)
         if native._active(step) and native._active(step.operation):
             _remember_scope(user, cache, (plan, output, item, base, step, kind, applicability))
+        candidate_rows = [cap for cap in capacities if cap.operation_id == step.operation_id]
+        scoped_capacities = for_step(candidate_rows, step.routing_version, step.operation_id, metadata_date,
+            order_date=item.sales_order.order_date)
+        has_order_decision = any(order_capacity_fact(cap, metadata_date) for cap in scoped_capacities)
+        if not has_order_decision:
+            scoped_capacities = [cap for cap in candidate_rows if ORDER_DECISION not in (cap.conditions or {})]
         role = 'UNKNOWN'
-        if capacity_proof['status'] == 'VALID':
+        if has_order_decision:
+            role = 'INDEPENDENT'
+        elif capacity_proof['status'] == 'VALID':
             if step.operation_id in manifest.get('nonApplicableOperationIds', []):
                 role = 'NON_APPLICABLE'
             elif step.operation_id in manifest.get('auxiliaryOperationIds', []):
@@ -1750,7 +1762,6 @@ def read_route_overview(*, user, production_plan_id, include_workloads=False):
         if step.pk in preparation_steps:
             from .operation_input_preparation_service import read_preparation
             preparation = read_preparation(user=user, exact_scope=exact_scope,read_cache=cache)
-        scoped_capacities = [cap for cap in capacities if cap.operation_id == step.operation_id]
         semantics, capacity_facts = _step_capacity_semantics(user=user,
             scope={**exact_scope, 'productTypeCode': kind.code, 'operationName': step.operation.name, 'sequence': step.sequence},
             applicability=applicability, source_rules=capacity_proof, capacities=scoped_capacities, preparation=preparation)
@@ -2045,8 +2056,9 @@ def _read_for_plan(*, user, production_plan_id, routing_step_id, _read_cache=Non
             routing_context={'routingId': output.routing_version.routing_id,
                 'routingVersionId': output.routing_version_id, 'routingStepId': step.pk}, _apply_selection=False))
     result['sourceConfiguration'] = {**projection, 'rules': projection['sources']}
-    if _read_non_separate_workload(result, company_id=company_id, plan=plan,
-            base=base, item=item, step=step, projection=projection):
+    if (result['capacitySemantics'].get('conflictCode') != 'CAPACITY_DAILY_OUTPUT_UNQUANTIFIED'
+            and not result['capacitySemantics'].get('workTimeRule') and _read_non_separate_workload(result, company_id=company_id, plan=plan,
+            base=base, item=item, step=step, projection=projection)):
         return result
     if applicability.get('result') != 'REQUIRED':
         policy = _waiting_trigger(applicability)

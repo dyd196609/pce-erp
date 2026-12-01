@@ -228,6 +228,12 @@
               @import-committed="loadFacts"
             />
           </template>
+          <template v-if="selectedEntity === 'standard-capacities'" #primary="{ row }">
+            <span class="capacity-list-identity">
+              <span>{{ row.code }}</span>
+              <strong>{{ row.scheduleUsageLabel }}</strong>
+            </span>
+          </template>
           <template #columns>
             <el-table-column
               v-for="column in wave1SecondaryColumns"
@@ -236,9 +242,18 @@
               :label="column.label"
               :min-width="column.minWidth || 150"
               sortable
-              show-overflow-tooltip
+              :show-overflow-tooltip="!column.capacityQuantityContext"
           >
-            <template #default="{ row }">{{ displayValue(row[column.key], column) }}</template>
+            <template #default="{ row }">
+              <span v-if="column.capacityQuantityContext" class="capacity-quantity-context">
+                <strong>{{ displayValue(row.quantity, column) }}</strong>
+                <span v-if="row.operation_name">{{ row.operation_name }}</span>
+                <span v-if="row.scheduleUsageCode === 'CURRENT_APS' && row.dailyCapacityFact?.sharedDailyCapacity">
+                  {{ row.scheduleApplicabilityLabel }}
+                </span>
+              </span>
+              <template v-else>{{ displayValue(row[column.displayKey || column.key], column) }}</template>
+            </template>
           </el-table-column>
           </template>
           <template #actions="{ row }">
@@ -269,7 +284,7 @@
               <tr v-for="(row, index) in currentRows" :key="row.id">
                 <td>{{ index + 1 }}</td>
                 <td v-for="column in currentDefinition.columns" :key="column.key">
-                  {{ displayValue(row[column.key], column) }}
+                  {{ displayValue(row[column.displayKey || column.key], column) }}
                 </td>
                 <td>
                   <button type="button" class="link" @click="viewFoundationDetail(row)">查看详情</button>
@@ -624,7 +639,7 @@ const definitions = Object.freeze({
   workshops: { label: '车间 / 生产区域', shortLabel: '车间', help: 'Workshop是组织/生产区域事实，不等同于WorkCenter。', columns: [col('code', '编码'), col('name', '名称'), col('department_id', '部门ID'), col('is_active', '状态', 'boolean')], fields: [text('code', '车间编码'), text('name', '车间名称', true), number('department_id', '正式部门ID', true, '1'), bool('is_active', '启用')] },
   teams: { label: '班组', shortLabel: '班组', help: '班组是实际人员组织／作业编组，可按淡旺季增减并设置有效期；不等同于工序或工作中心。', columns: [col('code', '班组编码'), col('name', '班组名称'), col('workshop_id', '所属车间', 'ref:workshops'), col('department_id', '所属部门', 'ref:team-departments'), col('effective_from', '生效日期'), col('effective_to', '失效日期'), col('is_active', '状态', 'boolean')], fields: [text('code', '班组编码', true), text('name', '班组名称', true), refField('workshop_id', '所属车间', 'workshops', true), refField('department_id', '所属部门', 'team-departments'), text('leader', '班组长（兼容文字）'), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
   'team-memberships': { label: '班组成员', shortLabel: '成员关系', help: '成员按有效期加入实际班组；不会迁移员工部门、岗位或权限。', columns: [col('team_id', '班组', 'ref:teams'), col('employee_id', '员工', 'ref:team-membership-employees'), col('role_label', '班组内角色'), col('effective_from', '生效日期'), col('effective_to', '失效日期'), col('is_active', '状态', 'boolean')], fields: [refField('team_id', '班组', 'teams', true), refField('employee_id', '员工', 'team-membership-employees', true), text('role_label', '班组内角色'), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
-  'work-centers': { label: '工作中心', shortLabel: '工作中心', help: '生产资源归属中心；产能由StandardCapacity独立维护，工作日历按PCE-MFG-CALENDAR-V1.0写入产能策略。', columns: [col('code', '编码'), col('name', '名称'), col('department_id', '所属部门', 'ref:team-departments'), col('workshop_id', '所属车间', 'ref:workshops'), { ...col('dailyCapacitySummary', '日产能（产品类型 / 工序 / 单位）'), minWidth: 420 }, col('capacity_policy', '产能与日历策略'), col('is_active', '状态', 'boolean')], fields: [{ key: 'code', label: '工作中心编码', type: 'text', readOnly: true, serverGenerated: true, placeholder: '保存后由系统自动生成', note: '保存后由系统自动生成；正式编码由服务端统一编码规则分配，新增和编辑均不可人工填写或修改。' }, text('name', '工作中心名称', true), refField('department_id', '所属部门（可选）', 'team-departments'), refField('workshop_id', '所属车间', 'workshops'), json('resource_capabilities', '资源能力边界'), json('capacity_policy', '产能与制造日历策略', false), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
+  'work-centers': { label: '工作中心', shortLabel: '工作中心', help: '生产资源归属中心；产能由StandardCapacity独立维护，工作日历按PCE-MFG-CALENDAR-V1.0写入产能策略。', columns: [col('code', '编码'), col('name', '名称'), col('department_id', '所属部门', 'ref:team-departments'), col('workshop_id', '所属车间', 'ref:workshops'), { ...col('dailyCapacitySummary', '日产能（产品类型 / 工序 / 单位）'), minWidth: 440 }, col('capacity_policy', '产能与日历策略'), col('is_active', '状态', 'boolean')], fields: [{ key: 'code', label: '工作中心编码', type: 'text', readOnly: true, serverGenerated: true, placeholder: '保存后由系统自动生成', note: '保存后由系统自动生成；正式编码由服务端统一编码规则分配，新增和编辑均不可人工填写或修改。' }, text('name', '工作中心名称', true), refField('department_id', '所属部门（可选）', 'team-departments'), refField('workshop_id', '所属车间', 'workshops'), json('resource_capabilities', '资源能力边界'), json('capacity_policy', '产能与制造日历策略', false), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
   operations: { label: '工序', shortLabel: '工序', help: '正式工序及其核算、计量、作业量来源、转序、资源和验收状态；展示顺序不代表具体产品路线。', columns: [col('display_order', '展示顺序'), col('code', '工序编码'), col('name', '工序名称'), col('calculation_basis_label', '核算方式'), col('calculation_uom_label', '计量单位'), col('workload_source_status', '正式作业量来源'), col('quantity_driver', '历史来源说明'), col('transition_mode_label', '转序方式'), col('is_active', '启用状态', 'boolean'), col('source_mapping', '来源映射'), col('acceptance_status', '验收状态')], fields: [number('display_order', '展示顺序', true, '1'), text('code', '工序编码'), text('name', '工序名称', true), refField('workshop_id', '所属车间 / 生产区域', 'workshops', true), refField('work_center_id', '默认工作中心（可待维护）', 'work-centers'), select('operation_kind', '工序类型', enumOptions([['atomic', '单工序'], ['group', '工序组']]), true), select('calculation_basis', '核算维度', enumOptions([['count', '数量'], ['length', '长度'], ['area', '面积'], ['volume', '体积'], ['mass', '质量'], ['time', '时间'], ['other', '其他'], ['undetermined', '待确认']]), true), refField('calculation_uom_id', '核算计量单位', 'units'), text('quantity_driver', '历史来源说明', false, '保留原历史文字；正式作业量来源在来源方案中配置，不按该文字查询。'), select('default_transition_mode', '默认转序方式', enumOptions([['GENERAL', '一般工序'], ['KITTING', '齐套工序']]), true), text('skill_required', '技能要求'), bool('quality_check_required', '质量检查点', false), text('description', '说明'), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
   'work-center-operation-capabilities': { label: '工序候选工作中心', shortLabel: '工序工作中心关系', help: '工序与工作中心的正式多对多能力关系；主工作中心和备选工作中心均按真实资料维护。', columns: [col('operation_id', '工序', 'ref:operations'), col('work_center_id', '工作中心', 'ref:work-centers'), enumCol('assignment_role', '资源角色', workCenterAssignmentRoleOptions), col('capability_code', '能力编码'), col('effective_from', '生效日期'), col('effective_to', '失效日期'), col('is_active', '状态', 'boolean')], fields: [refField('operation_id', '工序', 'operations', true), refField('work_center_id', '工作中心', 'work-centers', true), select('assignment_role', '资源角色', workCenterAssignmentRoleOptions, true), text('capability_code', '能力编码'), json('capability_parameters', '能力参数'), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
   'operation-team-capabilities': { label: '工序可承担班组', shortLabel: '工序班组关系', help: '多对多、带有效期的能力与安排关系；不会因本次说明自动让全部班组承担全部工序。', columns: [col('operation_id', '工序', 'ref:operations'), col('team_id', '班组', 'ref:teams'), col('effective_from', '生效日期'), col('effective_to', '失效日期'), col('note', '能力与安排说明'), col('is_active', '状态', 'boolean')], fields: [refField('operation_id', '工序', 'operations', true), refField('team_id', '班组', 'teams', true), date('effective_from', '生效日期'), date('effective_to', '失效日期'), text('note', '能力与安排说明'), bool('is_active', '启用')] },
@@ -633,7 +648,7 @@ const definitions = Object.freeze({
   'standard-capacities': {
     label: '标准产能', shortLabel: '标准产能',
     help: '按产品工艺、工序和工作中心读取正式产能及服务端三态解释，准备与转运时间使用天。此列表只展示正式标准产能记录；缺行不等于来源空白或不经过，准备记录业务裁决值也不替代标准产能数量。不把历史小时产能换名成日产能。',
-    columns: [col('code', '产能编码'), col('name', '产能名称'), col('operation_name', '工序名称'), col('product_type_code', '产品工艺编码'), col('capacity_business_status_label', '产能业务含义'), col('capacity_source_status_label', '来源依据'), col('capacity_record_status_label', '正式产能记录'), col('product_type_id', '产品 / 半成品类型', 'ref:capacity-product-types'), col('work_center_id', '工作中心', 'ref:work-centers'), col('quantity', '正式每日标准产量'), col('uom_id', '产能单位', 'ref:units'), col('preparation_days', '准备时间（天）'), col('transfer_days', '转运时间（天）'), col('effective_from', '生效日期'), col('statusLabel', '状态')],
+    columns: [col('code', '产能编码'), col('scheduleUsageLabel', '排程用途'), col('name', '产能名称'), col('operation_name', '工序名称'), { ...col('scheduleApplicabilityLabel', '排程适用范围'), minWidth: 350 }, col('product_type_code', '产品工艺编码'), col('capacity_business_status_label', '产能业务含义'), col('capacity_source_status_label', '来源依据'), col('capacity_record_status_label', '正式产能记录'), col('product_type_id', '产品 / 半成品类型', 'ref:capacity-product-types'), col('work_center_id', '工作中心', 'ref:work-centers'), { ...col('quantity', '每日标准产量'), minWidth: 262, capacityQuantityContext: true }, col('uom_id', '产能单位', 'ref:units'), { ...col('preparation_days', '准备时间（天）'), displayKey: 'preparationDaysLabel' }, { ...col('transfer_days', '转运时间（天）'), displayKey: 'transferDaysLabel' }, col('effective_from', '生效日期'), col('scheduleEffectivityLabel', '有效性'), col('statusLabel', '状态')],
     fields: [text('code', '产能编码'), text('name', '产能名称', true), refField('product_type_id', '产品 / 半成品类型', 'capacity-product-types', true), refField('operation_id', '工序', 'operations', true), refField('work_center_id', '工作中心', 'work-centers', true), select('measurement_status', '正式产能记录值', enumOptions([['measured', '正数：经过且有产能数据'], ['zero_capacity', '0：经过但无法准确核算，不计定量产能占用']]), true), exactDecimal('quantity', '正式每日标准产量'), refField('uom_id', '产能单位', 'units', true), { ...select('time_basis', '产能时间基准', enumOptions([['day', '每日']]), true), default: 'day', readOnly: true }, { ...number('time_basis_quantity', '时间基准（天）', true), default: 1, readOnly: true }, { ...select('time_unit', '准备 / 转运时间单位', enumOptions([['DAY', '天']]), true), default: 'DAY', readOnly: true }, exactDecimal('preparation_days', '准备时间（天，缺失时留空）'), exactDecimal('transfer_days', '转运时间（天，缺失时留空）'), json('conditions', '适用条件'), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')],
   },
   boms: { label: 'BOM主表', shortLabel: 'BOM主表', help: '标准、分类模板与按单BOM共用唯一ProductBOM及适用范围契约。', columns: [col('bom_code', 'BOM编码'), col('name', '名称'), col('applicability_scope', '适用范围'), col('product_id', '产品', 'ref:products'), col('product_category_id', '产品分类', 'ref:product-categories'), col('status', '状态', 'status')], fields: [text('bom_code', 'BOM编码'), text('name', 'BOM名称', true), select('applicability_scope', '适用主体类型', enumOptions([['PRODUCT_DEFINITION', '长期产品定义'], ['PRODUCT_CATEGORY', '产品分类/模板'], ['ORDER_ENGINEERING', '订单工程实例']]), true), refField('product_id', '长期产品（按范围填写）', 'products'), refField('product_category_id', '产品分类（按范围填写）', 'product-categories'), refField('order_engineering_instance_id', '订单工程实例（按范围填写）', 'order-engineering-instances'), select('status', '状态', enumOptions([['draft', '草稿'], ['released', '已发布'], ['obsolete', '已失效']]), true), date('effective_from', '生效日期'), date('effective_to', '失效日期'), bool('is_active', '启用')] },
@@ -679,7 +694,7 @@ const initialPageState = Object.freeze({
   identity: initialIdentity || Object.freeze({ dataSource: '', pageKey: '', api: '', navigationKey: '', component: '', availableModes: Object.freeze([]), displayName: '' }),
 })
 const foundationDetailVisible=ref(false),foundationDetailRow=ref(null)
-const foundationBusinessDetail=computed(()=>({sectionTitle:`${currentDefinition.value.label}业务信息`,fields:currentDefinition.value.columns.map(column=>({label:column.label,value:displayValue(foundationDetailRow.value?.[column.key],column)}))}))
+const foundationBusinessDetail=computed(()=>({sectionTitle:`${currentDefinition.value.label}业务信息`,fields:currentDefinition.value.columns.map(column=>({label:column.label,value:displayValue(foundationDetailRow.value?.[column.displayKey || column.key],column)}))}))
 function viewFoundationDetail(row){foundationDetailRow.value=row;foundationDetailVisible.value=true}
 async function openDetailMaintenance(){if(standardRoutingSubentity.value){await router.push({path:'/foundation/master-data/routings',query:{mode:'maintain'}});return}await setModuleMode('maintain');if(selectedEntity.value!=='routings'){const row=foundationDetailRow.value;foundationDetailVisible.value=false;editRow(row)}}
 const facts = ref({})
@@ -881,7 +896,10 @@ const wave1PrimaryLabel = computed(() => {
   return '编码'
 })
 const wave1PrimaryWidth = computed(() => selectedEntity.value === 'engineering-rule-definitions' ? 260 : 220)
-const wave1SecondaryColumns = computed(() => currentDefinition.value.columns.filter(column => column.key !== wave1PrimaryField.value))
+const wave1SecondaryColumns = computed(() => currentDefinition.value.columns.filter(column => (
+  column.key !== wave1PrimaryField.value
+  && !(selectedEntity.value === 'standard-capacities' && column.key === 'scheduleUsageLabel')
+)))
 const wave1RuntimeFilterSchema = Object.freeze([
   { field: 'code', label: '编码', filterType: 'text' },
   { field: 'rule_code', label: '规则编码', filterType: 'text' },
@@ -897,6 +915,8 @@ const wave1RuntimeFilterSchema = Object.freeze([
   { field: 'operation_id', label: '工序', filterType: 'text' },
   { field: 'operation_name', label: '工序名称', filterType: 'text' },
   { field: 'product_type_code', label: '产品工艺编码', filterType: 'text' },
+  { field: 'scheduleUsageLabel', label: '排程用途', filterType: 'select', optionsProvider: 'current_result' },
+  { field: 'scheduleEffectivityLabel', label: '有效性', filterType: 'select', optionsProvider: 'current_result' },
   { field: 'capacity_business_status_label', label: '产能业务含义', filterType: 'select', optionsProvider: 'current_result' },
   { field: 'work_center_id', label: '工作中心', filterType: 'text' },
   { field: 'product_type_id', label: '产品 / 半成品类型', filterType: 'select', optionsProvider: () => rowsFor('capacity-product-types').map(row => ({ value: row.id, label: rowLabel(row) })) },
@@ -930,13 +950,13 @@ const wave1Runtime = usePceEnterpriseListRuntime({
   filterSchema: wave1RuntimeFilterSchema,
   pageCode: 'wave1-order-production-base-data',
   searchFields: () => currentDefinition.value.columns.map(column => (
-    row => displayValue(row[column.key], column)
+    row => displayValue(row[column.displayKey || column.key], column)
   )),
   exportFileName: () => `${selectedEntity.value || 'wave1-order-production-base-data'}.csv`,
   exportColumns: () => currentDefinition.value.columns.map(column => ({
     field: column.key,
     label: column.label,
-    value: row => displayValue(row[column.key], column),
+    value: row => displayValue(row[column.displayKey || column.key], column),
   })),
 })
 const {
@@ -1723,6 +1743,17 @@ async function correctApprovedRuleEffectivity() {
 </script>
 
 <style scoped>
+.capacity-list-identity,
+.capacity-quantity-context {
+  display: flex;
+  flex-direction: column;
+  white-space: normal;
+}
+.capacity-list-identity strong {
+  font-size: .8em;
+  color: var(--el-text-color-secondary);
+}
+
 .production-foundation-maintenance { margin-top:18px; border:1px solid #cbd8eb; border-radius:14px; padding:20px; background:#fff; color:#17233a; }
 .production-foundation-maintenance.routing-acceptance-mode{margin-top:0;padding:12px}.routing-acceptance-mode .maintenance-layout{display:block}.routing-acceptance-mode .operation-actions{position:sticky;top:0;z-index:8;margin-bottom:10px;background:#fff;border-color:#b7c9dd;box-shadow:0 4px 12px rgba(23,56,94,.08)}
 .maintenance-header,.entity-header,.entity-form header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; }

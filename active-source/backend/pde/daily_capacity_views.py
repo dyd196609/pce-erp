@@ -98,6 +98,12 @@ def validate_capability_window(step, capacity, allocations):
                 for row in allocations):
             raise DailyCapacityError('RESOURCE_CAPABILITY_EFFECTIVE_WINDOW_MISMATCH', '排产日期超出共用产能的有效期间')
         return
+    if source == 'StandardCapacity.orderCapacityDecision':
+        from .shared_work_center_capacity import order_capacity_fact
+        if not allocations or any(not order_capacity_fact(capacity, date.fromisoformat(row['date']))
+                for row in allocations):
+            raise DailyCapacityError('RESOURCE_CAPABILITY_EFFECTIVE_WINDOW_MISMATCH', '排产日期超出企业裁决产能的有效期间')
+        return
     prefix = 'WorkCenterOperationCapability:'
     if not source.startswith(prefix) or not source[len(prefix):].isdigit():
         raise DailyCapacityError('RESOURCE_CAPABILITY_SOURCE_MISSING', '所选工序工作中心能力关系来源不可确认')

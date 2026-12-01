@@ -151,9 +151,44 @@
         <legend>{{ actionContracts.find(row => row.key === form.key)?.displayName }}</legend>
         <template v-if="['confirm','excess.report'].includes(form.key)">
           <p v-if="selectedTask?.quantityApplicable !== true" class="warning">本节点不填写实际产量。续送原定量根仅办理物流，不在本节点重复生产。</p>
+          <section v-if="form.key === 'confirm' && manifestPreparation?.required" aria-label="实际开料批次清单">
+            <h3>实际开料批次清单</h3>
+            <p v-if="manifestPreparation.source">上游制造批次 {{ manifestPreparation.source.manufacturingBatch }} · {{ manifestPreparation.source.productionPlanNo }} · {{ manifestPreparation.source.workOrderNo }}</p>
+            <label>已保存的批次清单
+              <select v-model="form.manifestId" aria-label="已保存的批次清单" @change="manifestMessage = ''">
+                <option value="">请选择本次实际批次清单</option>
+                <option v-for="row in manifestPreparation.manifests" :key="row.id" :value="String(row.id)" :disabled="!row.available">{{ row.reference }} · {{ row.batchLabel }} · {{ row.quantity }} {{ row.uomLabel }} · {{ row.coverage.map(part => '报工 ' + part.reportId).join('、') }}{{ row.disabledReason ? '（' + row.disabledReason + '）' : '' }}</option>
+              </select>
+            </label>
+            <template v-if="selectedManifest">
+              <p>{{ selectedManifest.reference }} · {{ selectedManifest.range }} · {{ selectedManifest.quantity }} {{ selectedManifest.uomLabel }} · 清单审计 {{ selectedManifest.auditId }}</p>
+              <ul aria-label="已保存板件明细">
+                <li v-for="(item, index) in selectedManifest.items" :key="index">{{ item.part }} · {{ item.lengthMm }} × {{ item.widthMm }} 毫米 · {{ item.pieces }} 件 · {{ item.area }} {{ selectedManifest.uomLabel }}</li>
+              </ul>
+              <p v-for="part in selectedManifest.coverage" :key="`${part.reportId}:${part.startAtom}`">正式报工 {{ part.reportId }} · {{ part.quantity }} {{ selectedManifest.uomLabel }}</p>
+            </template>
+            <template v-else>
+              <p>登记实际板件和本次覆盖的报工分量，保存后重新读取并选择清单。</p>
+              <label>真实批次标识<input v-model="form.batchLabel" aria-label="真实批次标识" maxlength="160" /></label>
+              <label>准确实物范围<input v-model="form.scopeRange" aria-label="准确实物范围" maxlength="300" /></label>
+              <fieldset v-for="(item, index) in form.manifestItems" :key="index" class="delivery">
+                <legend>板件 {{ index + 1 }}</legend>
+                <label>名称<input v-model="item.part" :aria-label="`板件 ${index + 1} 名称`" maxlength="120" /></label>
+                <label>长（毫米）<input v-model="item.lengthMm" :aria-label="`板件 ${index + 1} 长度`" inputmode="decimal" /></label>
+                <label>宽（毫米）<input v-model="item.widthMm" :aria-label="`板件 ${index + 1} 宽度`" inputmode="decimal" /></label>
+                <label>件数<input v-model="item.pieces" :aria-label="`板件 ${index + 1} 件数`" inputmode="numeric" /></label>
+                <button v-if="form.manifestItems.length > 1" type="button" @click="form.manifestItems.splice(index, 1)">移除本行</button>
+              </fieldset>
+              <button type="button" :disabled="form.manifestItems.length >= 80" @click="addManifestItem">增加板件</button>
+              <button type="button" :disabled="!manifestPreparation.action.enabled || manifestSaving || !!manifestUnknown || formStale" @click="saveManifest">{{ manifestPreparation.action.displayName }}</button>
+            </template>
+            <p v-if="manifestMessage" role="status">{{ manifestMessage }}</p>
+          </section>
+          <template v-else>
           <label>真实批次标识<input v-model="form.batchLabel" aria-label="真实批次标识" maxlength="160" /></label><label>批次清单引用<input v-model="form.scopeReference" aria-label="批次清单引用" /></label><label>准确实物范围<input v-model="form.scopeRange" aria-label="准确实物范围" /></label>
+          </template>
           <label v-if="form.key === 'excess.report'">本次超计划实际量<input v-model="form.quantity" aria-label="本次超计划实际量" inputmode="decimal" /></label>
-          <div v-if="form.key === 'confirm'" data-report-coverage><h3>本次确认所覆盖的正式报工范围</h3><p>每行来自正式未定位区段；只勾选真实范围并填写本次确认量，系统不会默认选全量，不修改原累计报工上限。</p><p v-if="!form.reportAllocations.length">本次未取得可定位的正式报工区段；不能据此另造产量。</p><label v-for="(row,index) in form.reportAllocations" :key="`${row.reportId}:${row.startAtom}`" class="range"><input v-model="row.selected" type="checkbox" :aria-label="`选择报工范围${index+1}`" />{{ row.label }}；本次确认量<input v-model="row.quantity" :aria-label="`报工范围${index+1}本次确认量`" inputmode="decimal" /></label></div>
+          <div v-if="form.key === 'confirm' && !selectedManifest" data-report-coverage><h3>本次确认所覆盖的正式报工范围</h3><p>每行来自正式未定位区段；只勾选真实范围并填写本次确认量，系统不会默认选全量，不修改原累计报工上限。</p><p v-if="!form.reportAllocations.length">本次未取得可定位的正式报工区段；不能据此另造产量。</p><label v-for="(row,index) in form.reportAllocations" :key="`${row.reportId}:${row.startAtom}`" class="range"><input v-model="row.selected" type="checkbox" :aria-label="`选择报工范围${index+1}`" />{{ row.label }}；本次确认量<input v-model="row.quantity" :aria-label="`报工范围${index+1}本次确认量`" inputmode="decimal" /></label></div>
           <template v-if="form.key === 'confirm'">
           <label class="inline"><input v-model="form.inputPurpose.enabled" type="checkbox" />同时明确同车间真实投入用途（不生成免交接物流单）</label>
           <template v-if="form.inputPurpose.enabled"><label>正式投入目标任务<select v-model="form.inputPurpose.taskId" aria-label="正式投入目标任务" @change="syncInputPurpose"><option value="">请选择目标任务</option><option v-for="row in state.facts?.inputTargetTasks || []" :key="row.id || row.taskId" :value="String(row.id || row.taskId)">{{ row.taskNo }} · {{ row.operationName }}</option></select></label><label>本次投入用途依据<input v-model="form.inputPurpose.reference" aria-label="本次投入用途依据" /></label></template>
@@ -288,7 +323,7 @@ import { computed, inject, onBeforeUnmount, onMounted, reactive, watch, ref, nex
 import { useRoute, useRouter } from 'vue-router'
 import { operationHandoversApi } from '@/api/operationHandovers.js'
 import { createOperationHandoverState, createOperationHandoverController } from '@/meta/runtime/operationHandover.js'
-import { emptyHandoverForm, newHandoverDelivery, buildHandoverPayload } from '@/meta/runtime/operationHandoverForm.js'
+import { emptyHandoverForm, newHandoverDelivery, buildHandoverPayload, buildOutputManifestPreparation } from '@/meta/runtime/operationHandoverForm.js'
 import { OPERATION_HANDOVER_PAGE, OPERATION_HANDOVER_ACTION_CONTRACTS, OPERATION_HANDOVER_METRICS, OPERATION_HANDOVER_FILTERS, OPERATION_HANDOVER_SEARCH_FIELDS, OPERATION_HANDOVER_EXPORT_COLUMNS } from '@/meta/runtime/operationHandoverContract.js'
 import { getTabAuthEpoch, readTabIdentity } from '@/meta/runtime/tabAuthenticationContext.js'
 import { PAGE_OBSERVABILITY_ACTIONS_KEY } from '@/meta/runtime/pageObservabilityActions.js'
@@ -377,12 +412,15 @@ const guideListLocation = computed(() => ({
 const state = reactive(createOperationHandoverState()), form = reactive(emptyHandoverForm())
 const {visibleReadMs,readCycle}=useMesReadTiming(()=>state.readState)
 const owner = () => JSON.stringify([getTabAuthEpoch(),readTabIdentity()?.userId,readTabIdentity()?.companyId])
+const manifestSaving = ref(false), manifestMessage = ref(''), manifestUnknown = ref(null)
 const rangeReceiptForm = reactive({ selectedId: null, reasons: {} })
 const controller = createOperationHandoverController({ state, api: operationHandoversApi, identity: readTabIdentity, owner,
   rangeReceiptSelection: () => rangeReceiptForm.selectedId })
 const displayFacts = computed(() => state.facts || state.lastDisplayFacts), selectedTask = computed(() => displayFacts.value?.selectedTask || displayFacts.value?.selectedCustodySource)
+const manifestPreparation = computed(() => selectedTask.value?.batchManifestPreparation)
+const selectedManifest = computed(() => manifestPreparation.value?.manifests?.find(row => row.available && row.id === Number(form.manifestId)))
 const selectedHeader = computed(() => displayFacts.value?.selectedHandover), account = computed(() => displayFacts.value?.selectedQuantityAccount)
-const busy = computed(() => state.readState === 'loading' || state.writeState === 'writing'), locked = computed(() => !!state.pendingIntent || !!state.recoveryError)
+const busy = computed(() => state.readState === 'loading' || state.writeState === 'writing' || manifestSaving.value), locked = computed(() => !!state.pendingIntent || !!state.recoveryError)
 const formLocked = computed(() => busy.value || locked.value || !state.facts)
 const metrics = OPERATION_HANDOVER_METRICS
 const metricGroups=[{title:'生产事实与批次定位',fields:['P','R','E','W','unconfirmedReportedQuantity','planDeficit','excessQuantity']},
@@ -453,12 +491,55 @@ const sliceCanChoose=row=>row.available===true && row.responsibilityWorkCenterId
   && (form.key!=='range.release' || row.unreceivedScopeUnresolved!==true)
 const matchingAllocations = computed(() => (state.facts?.matchingAllocationOptions || []).filter(row => !row.originalAllocationId || row.originalAllocationId===Number(form.allocationId)))
 function addDelivery() { const delivery = newHandoverDelivery(); delivery.sliceAllocations = sliceChoices(); form.deliveries.push(delivery) }
+function addManifestItem() { form.manifestItems.push({part:'',lengthMm:'',widthMm:'',pieces:''}) }
+function reconcileManifestReadback() {
+  const unknown = manifestUnknown.value
+  if (!unknown || !state.facts || selectedTask.value?.id !== unknown.taskId || owner() !== unknown.owner) return
+  const readback = manifestPreparation.value?.manifests?.find(row => row.batchLabel === unknown.batchLabel)
+  if (!readback) {
+    manifestMessage.value = '当前尚未读到本次清单。请核对原批次及服务结果。'
+    return
+  }
+  manifestUnknown.value = null
+  manifestMessage.value = `${readback.reference} 已独立回读。请核对后在列表选择。`
+  form.formContext = fingerprint()
+}
+async function saveManifest() {
+  if (manifestSaving.value || manifestUnknown.value || formStale.value) return
+  const task = state.facts?.selectedTask
+  let payload
+  try { payload = buildOutputManifestPreparation(task, form) }
+  catch (error) { manifestMessage.value = error.message; return }
+  const capture = { taskId: task.id, batchLabel: payload.batchLabel, owner: owner() }
+  manifestSaving.value = true
+  manifestMessage.value = '正在保存实际批次清单。'
+  try {
+    manifestUnknown.value = capture
+    await operationHandoversApi.execute(task.batchManifestPreparation.action, {
+      ...payload, idempotencyKey: 'manifest-' + crypto.randomUUID(),
+    })
+    if (capture.owner !== owner() || state.facts?.selectedTask?.id !== capture.taskId) return
+    await controller.load()
+    reconcileManifestReadback()
+  } catch (error) {
+    if (capture.owner !== owner()) return
+    const status = error.response?.status
+    if (status >= 400 && status < 500) {
+      manifestUnknown.value = null
+      manifestMessage.value = userMessage(error.response?.data?.error?.message || error.message)
+    } else {
+      manifestMessage.value = '清单保存结果待核实。请刷新原页回查本次实际批次。'
+    }
+  } finally { manifestSaving.value = false }
+}
 function initializeForm(key = '') {
   if (formLocked.value) return
   if (key && !state.facts?.availableActions?.[key]?.enabled) { showActionCondition(key);return }
   conditionKey.value=''
   state.selectionSummary=null
   Object.assign(form,emptyHandoverForm(),{key,formContext:fingerprint()})
+  if (key === 'confirm' && manifestPreparation.value?.required) addManifestItem()
+  if (!manifestUnknown.value) manifestMessage.value = ''
   if (state.facts?.selectedCustodyWorkCenterId) form.sourceWorkCenterId=String(state.facts.selectedCustodyWorkCenterId)
   form.reportAllocations = (state.facts?.selectedTask?.reportCoverageOptions || []).map(row => ({reportId:row.reportId,startAtom:row.startAtom,endAtom:row.endAtom,quantityPrecision:row.quantityPrecision,quantity:'',selected:false,label:`正式报工 ${row.reportId} · ${row.statusLabel} · ${row.quantity} ${row.uomLabel || ''}`}))
   form.inputAllocations = (state.facts?.inputOptions || []).map(row => ({sliceId:row.id ?? row.sliceId,expectedVersion:row.expectedVersion ?? row.version,quantity:'',evidenceReference:'',outputRangeStart:'',outputRangeEnd:'',selected:false,label:[row.batchLabel,row.quantity,row.uomLabel,row.statusLabel].filter(Boolean).join(' · ')}))
@@ -469,10 +550,11 @@ function initializeForm(key = '') {
 function clearRangeTarget() { Object.assign(form.inputPurpose,{taskId:'',operationId:'',workCenterId:''}) }
 function syncInputPurpose() { const target = (state.facts?.inputTargetTasks || []).find(row => Number(row.id ?? row.taskId) === Number(form.inputPurpose.taskId)); form.inputPurpose.operationId = target?.operationId ?? target?.sourceOperationId ?? ''; form.inputPurpose.workCenterId = target?.workCenterId ?? '' }
 function originalSummary() {
-  const facts=state.facts,summary=[{label:'原动作',value:selectedActionContract.value.displayName},{label:'原任务',value:selectedTask.value?.taskNo || '无任务定位'},{label:'原交接单',value:selectedHeader.value?.no || '本次新建意图'},{label:'真实批次',value:form.batchLabel || facts.selectedOutput?.batchLabel || '沿原正式份额'}]
+  const facts=state.facts,summary=[{label:'原动作',value:selectedActionContract.value.displayName},{label:'原任务',value:selectedTask.value?.taskNo || '无任务定位'},{label:'原交接单',value:selectedHeader.value?.no || '本次新建意图'},{label:'真实批次',value:selectedManifest.value?.batchLabel || form.batchLabel || facts.selectedOutput?.batchLabel || '沿原正式份额'}]
   if(form.sourceWorkCenterId)summary.push({label:'实际责任中心',value:(facts.custodyContexts || facts.sourceWorkCenters || []).find(row=>row.id===Number(form.sourceWorkCenterId))?.name || '原明确中心待正式回查'})
   for(const [index,row]of form.deliveries.entries())summary.push({label:'原去处 '+(index+1),value:[(facts.targetWorkCenters || []).find(item=>item.id===Number(row.targetWorkCenterId))?.name || '原明确去处待正式回查',row.destinationReference,row.purpose,...row.sliceAllocations.filter(part=>part.selected).map(part=>part.label+'；本次量 '+part.quantity)].filter(Boolean).join('；')})
-  for(const [index,row]of form.reportAllocations.filter(row=>row.selected).entries())summary.push({label:'原报工分量 '+(index+1),value:row.label+'；本次确认量 '+row.quantity})
+  if (selectedManifest.value) summary.push({label:'批次清单',value:selectedManifest.value.reference+' · '+selectedManifest.value.range})
+  for(const [index,row]of (selectedManifest.value ? [] : form.reportAllocations.filter(row=>row.selected)).entries())summary.push({label:'原报工分量 '+(index+1),value:row.label+'；本次确认量 '+row.quantity})
   for(const [index,row]of form.receipts.filter(row=>row.selected).entries())summary.push({label:'原收讫分量 '+(index+1),value:row.label+'；原始实收量 '+row.quantity+'；'+(row.intent==='partial'?'余量继续在途':'本范围核完，差额待核')})
   for(const [index,row]of form.inputAllocations.filter(row=>row.selected).entries())summary.push({label:'原投入范围 '+(index+1),value:row.label+'；数量 '+row.quantity+'；对应本产出区间 '+row.outputRangeStart+' 至 '+row.outputRangeEnd+'；依据 '+row.evidenceReference})
   if(form.inputPurpose.taskId){const target=(facts.inputTargetTasks || []).find(row=>Number(row.taskId ?? row.id)===Number(form.inputPurpose.taskId));summary.push({label:'原明确用途目标任务',value:target?[target.taskNo,target.operationName,target.workCenterName,target.workshopName,form.inputPurpose.reference].filter(Boolean).join('；'):'原目标任务记录 '+form.inputPurpose.taskId})}
@@ -501,7 +583,7 @@ let recoveredRouteReadToSkip=null
 const locatorSignature=query=>JSON.stringify([...locatorKeys.map(key=>query[key] ?? null),query.direction || 'outgoing',query.businessNo || null])
 function routeParams() { const direction=route.query.direction || 'outgoing';if(!['incoming','outgoing'].includes(direction))throw new Error('交接读取方向不合法');const businessNo=route.query.businessNo;if(businessNo!==undefined && (typeof businessNo!=='string'||!businessNo||businessNo.length>80))throw new Error('交接编号不合法');return {direction,...(!detailView.value && !businessNo ? {readMode:'directory'} : {}),...(businessNo?{businessNo}:{}),...Object.fromEntries(locatorKeys.filter(key => route.query[key] !== undefined).map(key => { const raw = route.query[key]; if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error('页面定位标识不合法，已停止读取。'); return [key,Number(raw)] }))} }
 async function synchronizeRecoveredRoute() { if (!state.pendingIntent && !state.verifiedRecovery) return; const query = {...route.query}; let changed = false; for (const key of locatorKeys) { const next = state.params[key] ? String(state.params[key]) : undefined; if (query[key] !== next) {query[key] = next;changed=true} } if (changed) {recoveredRouteReadToSkip=locatorSignature(query);await router.replace({query})} }
-async function refresh() { if (state.facts && form.key && !locked.value) state.selectionSummary=originalSummary(); await controller.load(); await synchronizeRecoveredRoute() }
+async function refresh() { if (state.facts && form.key && !locked.value) state.selectionSummary=originalSummary(); await controller.load(); reconcileManifestReadback(); await synchronizeRecoveredRoute() }
 async function readRoute() { const signature=locatorSignature(route.query);if(recoveredRouteReadToSkip===signature){recoveredRouteReadToSkip=null;return}recoveredRouteReadToSkip=null;try { const params = routeParams(); if (!locked.value) { Object.assign(form,emptyHandoverForm()); await controller.select(params) } else await controller.load(); await synchronizeRecoveredRoute() } catch (error) { state.error = error.message; state.readState='read_failed' } }
 async function selectDirection(direction) { if(busy.value || locked.value)return;const query={...route.query,direction};for(const key of ['businessNo','outputId','handoverId','exceptionId','custodyWorkCenterId'])delete query[key];editNumber('');await router.push({query}) }
 async function selectLocator(key,value,receivingTaskId) { if (busy.value || locked.value) return; const query = {...route.query,[key]:value || undefined}; if (receivingTaskId) query.taskId=String(receivingTaskId); delete query.screen; delete query.view; delete query.businessNo; if (key === 'taskId') {delete query.workOrderId;delete query.outputId;delete query.handoverId;delete query.exceptionId;delete query.custodyWorkCenterId} await router.push({query, state:detailNavigationState()}) }

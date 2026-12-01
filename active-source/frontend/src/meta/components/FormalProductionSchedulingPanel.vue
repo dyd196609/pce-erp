@@ -2,7 +2,7 @@
   <section ref="panelElement" class="formal-scheduling-panel panel block" data-section="production-plan-formal-scheduling" data-fact-source="server"
     :data-load-status="state.readState" :data-strict-facts="JSON.stringify(state.facts)">
     <h2>生产计划正式排程与资源占用</h2>
-    <p>此处办理正式排程及加工资源占用。先读取计划并检查准入、精确用途依据和真实占用冲突，再明确保存；旧“全路线只读日期预览”继续只用于试算。</p>
+    <p>正式排程按本单各工序的汇总作业量和单位取数。封边部位、钻孔位置等实操要求，根据图纸或备注说明。</p>
     <div class="scheduling-controls">
       <label>生产计划<select :value="state.selectedPlanId" aria-label="正式排程生产计划" :disabled="parentLoading || state.writing" @change="selectPlan($event.target.value)">
         <option value="">请选择生产计划</option><option v-for="plan in plans" :key="plan.id" :value="String(plan.id)">{{ plan.label }}</option>
@@ -35,7 +35,9 @@
         <PceBusinessStatus :status-label="state.facts.admission.statusLabel" />
         <dl class="scheduling-facts"><div><dt>检查开始时间</dt><dd>{{ state.facts.admission.startLabel }}</dd></div>
           <div><dt>检查结束时间</dt><dd>{{ state.facts.admission.endLabel }}</dd></div></dl>
-        <p v-for="(issue, index) in state.facts.admission.blockers" :key="`block-${index}`" class="scheduling-error">{{ issue.statusLabel }}</p>
+        <p v-for="(issue, index) in admissionBlockers" :key="`block-${index}`" class="scheduling-error">
+          <strong v-if="issue.stepLabel">{{ issue.stepLabel }} · </strong>{{ issue.statusLabel }}
+        </p>
         <p v-for="(conflict, index) in state.facts.admission.conflicts" :key="`conflict-${index}`" class="scheduling-error">{{ conflict.statusLabel }}</p>
       </section>
       <section v-if="state.facts.scopeGrantRequests.length" class="scheduling-readback" data-section="formal-scheduling-scope">
@@ -142,6 +144,15 @@ const state = reactive(createFormalSchedulingState())
 const owner = () => JSON.stringify([getTabAuthEpoch(), readTabIdentity()?.userId, readTabIdentity()?.companyId])
 const controller = createFormalSchedulingController({ state, api: planningApi, companyId: () => readTabIdentity()?.companyId, owner })
 const busy = computed(() => props.parentLoading || state.writing || state.readState === 'loading')
+const admissionBlockers = computed(() => {
+  const admission = state.facts?.admission
+  const steps = new Map((admission?.preview?.originalReadiness?.steps || []).map(step => [step.stepId, step]))
+  return (admission?.blockers || []).map(issue => {
+    const step = steps.get(issue.stepId)
+    const stepLabel = step?.operationName ? `第 ${step.sequence} 道 ${step.operationName}` : ''
+    return { ...issue, stepLabel }
+  })
+})
 const selectedScopeRequest = computed(() => state.selectedScopeIndex === '' ? null : state.facts?.scopeGrantRequests[Number(state.selectedScopeIndex)] || null)
 const selectedSchedule = computed(() => state.facts?.history.find(row => String(row.id) === state.selectedScheduleId)
   || (String(state.facts?.activeSchedule?.id) === state.selectedScheduleId ? state.facts.activeSchedule : null))
@@ -156,7 +167,8 @@ const selectedStepReservations = computed(() => {
   return reservationRows.value.filter(segment => segment.scheduleId === selectedSchedule.value.id
     && segment.stepId === rootStepId && segment.sequence === step.sequence)
 })
-const stepDetailFields = Object.freeze([{ key: 'processingTimeLabel', label: '加工时间' }, { key: 'preparationTimeLabel', label: '准备时间' },
+const stepDetailFields = Object.freeze([{ key: 'quantityLabel', label: '工序汇总作业量' },
+  { key: 'processingTimeLabel', label: '加工时间' }, { key: 'preparationTimeLabel', label: '准备时间' },
   { key: 'transferTimeLabel', label: '转运时间' }, { key: 'totalWorkTimeLabel', label: '合计工作分钟' },
   { key: 'startLabel', label: '步骤开始时间' }, { key: 'endLabel', label: '步骤结束时间' }])
 const stepsContract = createPceEnterpriseListContract({ pageCode: 'formal-scheduling-steps', pageType: 'list', title: '正式排程步骤', moduleCode: 'APS' })

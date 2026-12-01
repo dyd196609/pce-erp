@@ -17,10 +17,10 @@ export const planningApi = {
     return request({ method: 'GET', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/formal-scheduling/`, meta: { module: 'plan', readOnly: true } })
   },
   getProductionPlanWorkOrderReception(planId, params = {}) {
-    return request({ method: 'GET', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/work-order-reception/`, params, meta: { module: 'plan', readOnly: true } })
+    return request({ method: 'GET', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/work-order-reception/`, params, timeout: 120000, meta: { module: 'plan', readOnly: true } })
   },
   generateProductionPlanWorkOrder(planId, data) {
-    return request({ method: 'POST', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/work-order/generate/`, data, meta: { module: 'plan', explicitBusinessAction: true } })
+    return request({ method: 'POST', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/work-order/generate/`, data, timeout: 240000, meta: { module: 'plan', explicitBusinessAction: true } })
   },
   releaseProductionPlanWorkOrder(planId, data) {
     return request({ method: 'POST', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/work-order/release/`, data, meta: { module: 'plan', explicitBusinessAction: true } })
@@ -32,7 +32,7 @@ export const planningApi = {
     return request({ method: 'POST', url: `/api/planning/work-orders/${encodeURIComponent(workOrderId)}/workshops/${encodeURIComponent(workshopId)}/receive/`, data, meta: { module: 'MES', explicitBusinessAction: true } })
   },
   validateProductionPlanFormalScheduling(planId) {
-    return request({ method: 'GET', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/formal-scheduling/admission/`, meta: { module: 'plan', readOnly: true } })
+    return request({ method: 'GET', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/formal-scheduling/admission/`, timeout: 120000, meta: { module: 'plan', readOnly: true } })
   },
   saveProductionPlanFormalScheduling(planId, data) {
     return request({ method: 'POST', url: `/api/planning/production-plans/${encodeURIComponent(planId)}/formal-scheduling/`, data, meta: { module: 'plan', explicitBusinessAction: true } })

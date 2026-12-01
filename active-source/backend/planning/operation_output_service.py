@@ -151,7 +151,15 @@ def confirm_output(*,actor,payload,accounts,digest=None,context=None):
     current=read_task_quantity_account(task,actor,context=ctx)
     if not current['ready']:fail('OUTPUT_CURRENT_PRODUCTION_BLOCKED','；'.join(current['blockingReasons']))
     stamp=occurred(payload['occurredAt'],not_before=ctx['start'].started_at)
-    manifest,label,scope_hash=_scope(ctx,payload);coverage,amount=_coverage(ctx,payload)
+    from .operation_output_manifest import resolve_confirmation
+
+    supplied = payload.get('scopeManifest')
+    if not isinstance(supplied, dict):
+        fail('OUTPUT_PHYSICAL_SCOPE_REQUIRED','请明确选择本次实物范围。',400)
+    coverage,amount=_coverage(ctx,payload)
+    batch_label = payload.get('batchLabel')
+    manifest = resolve_confirmation(ctx, supplied, batch_label.strip() if isinstance(batch_label,str) else '', coverage, amount)
+    manifest,label,scope_hash=_scope(ctx,{**payload,'scopeManifest':manifest})
     whole=whole_coverage(task);kind='WHOLE_RELEASE' if whole.get('valid') else 'NORMAL_CONFIRM'
     source={'task':deepcopy(ctx['snapshot']),'allocations':coverage,'wholeCoverage':whole.get('proof') if whole.get('valid') else None,
         'intentPayload':{k:deepcopy(v) for k,v in payload.items() if k!='idempotencyKey'}}

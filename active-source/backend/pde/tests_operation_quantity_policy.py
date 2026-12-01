@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.db import transaction
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from masterdata.models import CodeRule, MasterDataWriteRequest, UnitOfMeasure
 from planning.models import Demand, PlanningRequirement, ProductionPlan
@@ -269,3 +269,35 @@ class OperationQuantityPolicyTests(TestCase):
             idempotency_key='sim-quantity-append-basis')
         self.assertEqual(updated['revision'], 2)
         self.assertEqual(self.read()['businessBasis'], appended)
+
+
+class FrozenQuantityOperationAnchorTests(SimpleTestCase):
+    def test_read_recovers_only_verified_unit_and_resource_defaults(self):
+        original_unit = UnitOfMeasure(pk=18, dimension='area')
+        process = Process(pk=13, company_id=1, work_center_id=14,
+            calculation_uom=original_unit, calculation_basis='area')
+        capacity = StandardCapacity(pk=639, company_id=1, operation_id=process.pk, work_center_id=14,
+            uom=original_unit, quantity=Decimal(0), measurement_status='zero_capacity')
+        scope = {'companyId': 1, 'productionPlanId': 6, 'routingStepId': 921}
+        context = {'exactScope': scope, 'anchorHashes': {'operation': operation._proof_record_hash(process)},
+            'quantityPolicyReferenceProofs': {'capacityRecordHash': operation._proof_record_hash(capacity)}}
+        context_hash = preparation._hash(context)
+        identity = SimpleNamespace(audit_metadata={'context': context}, source_fingerprint=context_hash)
+        saved = SimpleNamespace(business_basis={'quantityPolicy': {}}, context_hash=context_hash,
+            creation_write_request=SimpleNamespace(source_identity=identity))
+
+        process.work_center_id = 6
+        process.calculation_uom_id = 17
+        process.calculation_basis = 'length'
+        with patch.object(policy, 'saved_for_scope', return_value=saved) as locate:
+            recovered = policy._quantity_reference_operation(scope, process, capacity, lock=False)
+            self.assertEqual((recovered.work_center_id, recovered.calculation_uom_id, recovered.calculation_basis),
+                (14, 18, 'area'))
+            self.assertEqual((process.work_center_id, process.calculation_uom_id), (6, 17))
+            locate.assert_called_once_with(scope)
+            self.assertIs(policy._quantity_reference_operation(scope, process, capacity, lock=True), process)
+            process.name = 'Unexpected drift'
+            self.assertIs(policy._quantity_reference_operation(scope, process, capacity, lock=False), process)
+            process.name = ''
+            capacity.quantity = Decimal(1)
+            self.assertIs(policy._quantity_reference_operation(scope, process, capacity, lock=False), process)

@@ -19,20 +19,23 @@ from django.utils import timezone as django_timezone
 
 from .daily_capacity_service import (
     AllocatedLoadCapacityReadinessService, DailyCapacityError,
-    DailyCapacityReadinessService, _plan_capacity_context, _current_plan_capacity,
+    DailyCapacityReadinessService, _plan_capacity_context, _current_plan_capacity, capacity_fact,
 )
 
 from .daily_capacity_views import validate_capability_window
 
-from .manufacturing_time_calculation import normalize_policy_payload, preview_operation_time, resolve_time_window
+from .manufacturing_time_calculation import normalize_policy_payload, preview_operation_time, preview_phase_sum_time, resolve_time_window
 
 from .manufacturing_time_zone_catalog import display_timezone_label
 
 from . import manufacturing_time_policy_service as policies
 
-from .models import ManufacturingTimePolicyRevision as Policy
+from .models import ManufacturingTimePolicyRevision as Policy, StandardCapacity
 
 from .operation_requirement_service import _source_read_cache
+from .shared_work_center_capacity import (
+    PHASE_SUM_RULE, execution_measurement_fact, shared_capacity_fact, time_basis_for_shared_capacity,
+)
 
 CONTRACT = 'PCE-EFFECTIVE-STEP-WORK-TIME-DATE-PREVIEW-V1'
 
@@ -115,6 +118,34 @@ class _PolicyReader:
         if policy_id not in self.proofs:
             self.proofs[policy_id] = policies.read_revision(user=self.user, policy_id=policy_id)['row']
         return self.proofs[policy_id]
+
+    def order_standard(self, order_date):
+        # The sales business date anchors conversion independently of later plan dates.
+        codes = list(Policy.objects.filter(company_id=self.user.company_id, kind=Policy.Kind.SHARED_ARRANGEMENT,
+            status='confirmed', effective_from__lte=order_date, payload__newOrderStandardDay=True)
+            .order_by().values_list('code', flat=True).distinct())
+        if not codes:
+            return None
+        if len(codes) != 1:
+            _error('PLAN_DATE_ORDER_STANDARD_CONFLICT', '订单业务日期存在多套公司标准生产日')
+        policy = self.resolve('SHARED_ARRANGEMENT', order_date, code=codes[0])
+        facts = policy['validation']
+        minutes = facts.get('facts', {}).get('patterns', {}).get('NORMAL', {}).get('processing', {}).get('netMinutes')
+        if policy['payload'].get('newOrderStandardDay') is not True or not facts['ready'] or minutes is None:
+            _error('PLAN_DATE_STANDARD_DAY_MISSING', '订单未取得唯一有效的新单标准净加工分钟')
+        return policy, str(minutes)
+
+    def order_capacity_basis(self, capacity, company_standard, match, *, approval_reference=None):
+        policy, minutes = company_standard
+        payload = time_basis_for_shared_capacity(
+            {'standardDayMinutes': minutes, 'approvalReference': approval_reference or policy['confirmationBasis']},
+            match['preparationDays'], match['transferDays'])
+        payload.update(standardCapacityHash=policies.physical_hash(capacity), applicability={
+            'companyId': policy['companyId'], 'standardCapacityId': capacity.pk,
+            'workCenterId': capacity.work_center_id, 'newOrderStandardDayPolicyId': policy['id'],
+            'effectiveFrom': policy['effectiveFrom'],
+        })
+        return {'id': policy['id'], 'sharedVersionId': policy['id'], 'payload': payload}, minutes
 
     def standard(self, capacity, day):
         basis = self.resolve('CAPACITY_TIME_BASIS', day, standard_capacity_id=capacity.pk)
@@ -206,7 +237,9 @@ def _labels(row, timezone_name):
     quantity = saved.get('quantity') if dependent else row['processDemandQuantity']
     uom_label = saved.get('uomLabel') if dependent else row['processDemandUomLabel']
     capacity = row.get('applicableCapacity')
-    if capacity is not None:
+    if capacity is not None and row.get('workTimeRule'):
+        capacity_label = '无法统计日产量，按准备和转运计算工时'
+    elif capacity is not None:
         period = Decimal(capacity['timeBasisQuantity'])
         capacity_label = (f"{_display_decimal(capacity['quantity'])}{capacity['uomLabel']}／"
             + ('天' if period == 1 else f'{_display_decimal(period)}天'))
@@ -272,6 +305,70 @@ def _non_quantified_dependency(read):
         and source.get('savedAllocations', {}).get('statusCode') == 'SAVED'
         and not read.get('blockers') and not row.get('blockers'))
 
+def phase_sum_capacity_basis(row, *, reader, company_standard, order_date, start_date):
+    if not company_standard:
+        _error('PLAN_DATE_STANDARD_DAY_MISSING', '未取得订单业务日的正式标准生产日')
+    facts = row.get('dailyCapacity', [])
+    rule = row.get('workTimeRule')
+    if len(facts) != 1 or not rule or rule.get('mode') != PHASE_SUM_RULE:
+        _error('PLAN_DATE_PHASE_SUM_BASIS_MISSING', '缺少唯一产能或正式准备加转运工时规则')
+    fact, = facts
+    capacity = StandardCapacity.objects.select_related('work_center', 'operation', 'product_type', 'uom').filter(
+        pk=fact['id'], company_id=reader.user.company_id).first()
+    if capacity is None or not capacity.effective_from or capacity.effective_from > order_date:
+        _error('CAPACITY_FACT_CHANGED', '订单业务日缺少该工序有效的产能依据')
+    current = capacity_fact(capacity, start_date)
+    for field, label in (('preparationDays', '准备时间'), ('transferDays', '转运时间')):
+        if current[field] is None and fact[field] is not None:
+            _error('CAPACITY_FACT_CHANGED', f'缺少{label}的现行主档依据（原值 {fact[field]} 天）')
+        if current[field] != fact[field]:
+            _error('CAPACITY_FACT_CHANGED', f'{label}主档依据与原记录不一致（原值 {fact[field]} 天，当前值 {current[field]} 天）')
+    if current['quantity'] is not None or fact['quantity'] is not None:
+        _error('CAPACITY_FACT_CHANGED', '准备加转运工时规则要求日产量为无法统计，实际日产量与此规则不符')
+    if (current.get('orderCapacityDecision', {}).get('workTimeRule') != rule
+            or fact.get('orderCapacityDecision', {}).get('workTimeRule') != rule):
+        _error('CAPACITY_FACT_CHANGED', '当前准备加转运工时规则缺失或与原记录不一致')
+    if current != fact:
+        _error('CAPACITY_FACT_CHANGED', '当前工作中心或产能依据与原记录不一致')
+    basis, standard_minutes = reader.order_capacity_basis(capacity, company_standard, row,
+        approval_reference=rule['approvalReference'])
+    return capacity, fact, basis, standard_minutes
+
+
+def _phase_sum_projection(row, *, reader, company_standard, order_date, start_date, timezone, earliest, bookings):
+    capacity, fact, basis, standard_minutes = phase_sum_capacity_basis(row, reader=reader,
+        company_standard=company_standard, order_date=order_date, start_date=start_date)
+    rule = row['workTimeRule']
+    window = reader.window(capacity, earliest.date(), earliest.date() + timedelta(days=60), timezone)
+    calculated = preview_phase_sum_time(window, basis=basis['payload'], standard_day_minutes=standard_minutes,
+        not_before=earliest, company_id=capacity.company_id, work_center_id=capacity.work_center_id, bookings=bookings)
+    if not calculated['ready']:
+        issue = calculated['errors'][0]
+        _error(issue['code'], issue.get('message', '工时试算受阻'))
+    used = {date.fromisoformat(part['productionDate']) for phase in calculated['phases'] for part in phase['allocations']}
+    used = used or {earliest.date()}
+    if any(capacity_fact(capacity, day).get('orderCapacityDecision') != fact['orderCapacityDecision'] for day in used):
+        _error('PLAN_DATE_BASIS_WINDOW_SPLIT_REQUIRED', '步骤消耗超出工时规则有效期')
+    validate_capability_window(row, capacity, [{'date': day.isoformat()} for day in sorted(used)])
+    minutes = {phase['phase']: phase['minutes'] for phase in calculated['phases']}
+    standard = company_standard[0]
+    measurement = execution_measurement_fact(capacity, order_date)
+    measurement_snapshot = {'executionMeasurement': measurement} if measurement else {}
+    return dict(start=calculated['start'], end=calculated['end'], workCenterId=capacity.work_center_id,
+        standardCapacityId=capacity.pk, processDemandQuantity=None, processDemandUomId=None, processDemandUomLabel=None,
+        applicableCapacity={key: fact[key] for key in ('id', 'code', 'quantity', 'uomId', 'uomLabel', 'timeBasis', 'timeBasisQuantity')},
+        processingMinutes=minutes['processing'], preparationMinutes=minutes['preparation'],
+        transferMinutes=minutes['transfer'], totalWorkMinutes=str(sum(Decimal(value) for value in minutes.values())),
+        standardDayMinutes=standard_minutes, productionStandardDays=None, phases=calculated['phases'],
+        statusLabel='按本单准备和转运依据已计算工时', workTimeRule=deepcopy(rule),
+        timeSelection=deepcopy(row['timeSelection']),
+        sourceRevisionIds=sorted(set(window['sourceRevisionIds'] + [standard['id']])),
+        newOrderStandardDayPolicy={'id': standard['id'], 'code': standard['code'],
+            'effectiveFrom': standard['effectiveFrom'], 'salesOrderDate': order_date.isoformat()},
+        resourceRule=dict(processing='StandardCapacity.resource_scope=work_center',
+            preparation='WORK_TIME_ONLY', transfer='WORK_TIME_ONLY'), **measurement_snapshot), calculated['bookings']
+
+
 @transaction.atomic
 def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_bookings=None):
     if not timezone:
@@ -306,9 +403,19 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
     if plan.status != 'confirmed' or output.release_status != 'released_to_manufacturing' or output.routing_version.status != 'released':
         result['blockers'].append(dict(code='PLAN_SOURCE_NOT_RELEASED', statusLabel='生产计划、制造输出或路线尚未正式确认发布'))
         return _finish(result)
+    for row in readiness['steps']:
+        for code, label in zip(row['blockerCodes'], row['blockerLabels']):
+            if row.get('workTimeRule') or code == 'CAPACITY_DAILY_OUTPUT_UNQUANTIFIED':
+                result['blockers'].append(dict(stepId=row['stepId'], sequence=row['sequence'],
+                    operationId=row['operationId'], code=code, statusLabel=label))
+    if result['blockers']:
+        return _finish(result)
     reader, cache, native_rows = _PolicyReader(user), _source_read_cache(user, None), {}
+    company_standard = reader.order_standard(item.sales_order.order_date)
     # One native proof per step; original blockers remain under originalReadiness.
     for row in readiness['steps']:
+        if row.get('workTimeRule'):
+            continue
         try:
             read = AllocatedLoadCapacityReadinessService._assess_read(user=user,
                 production_plan_id=plan.pk, routing_step_id=row['rootStepId'] if 'rootStepId' in row else row['stepId'],
@@ -342,7 +449,6 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
     pending = {row['sequence']: row for row in readiness['steps']}
     finished, bookings = {}, {}
     shared_initialized = set()
-    from .shared_work_center_capacity import shared_capacity_fact, time_basis_for_shared_capacity
     while pending:
         eligible = [row for row in pending.values() if all(p in finished for p in row['predecessorSequences'])]
         if not eligible:
@@ -350,14 +456,23 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
         row = min(eligible, key=lambda value: value['sequence'])
         earliest = max([datetime.combine(start_date, time.min, zone)] +
             [datetime.fromisoformat(finished[p]['end']) for p in row['predecessorSequences']])
-        native_read = native_rows[row['sequence']]
-        native = native_read['steps'][0]
+        native_read = native_rows.get(row['sequence'])
+        native = native_read['steps'][0] if native_read else row
         common = dict(stepId=row['stepId'], rootStepId=row.get('rootStepId', row['stepId']), sequence=row['sequence'],
             operationId=row['operationId'], operationName=row.get('operationName', native.get('operationName', '')),
             predecessorSequences=row['predecessorSequences'], engineeringVersion=row.get('engineeringVersion'),
             applicability=deepcopy(native['applicability']))
         try:
-            if native_read.get('legalEmptyLoadVerified') or _non_quantified_dependency(native_read):
+            if row.get('workTimeRule'):
+                center_key = f"{company_id}:{row['dailyCapacity'][0]['workCenterId']}"
+                if center_key not in shared_initialized and shared_saved_bookings:
+                    bookings.setdefault(center_key, []).extend(shared_saved_bookings.get(center_key, []))
+                    shared_initialized.add(center_key)
+                phase_result, bookings = _phase_sum_projection(row, reader=reader, company_standard=company_standard,
+                    order_date=item.sales_order.order_date, start_date=start_date, timezone=timezone,
+                    earliest=earliest, bookings=bookings)
+                projected = {**common, **phase_result}
+            elif native_read.get('legalEmptyLoadVerified') or _non_quantified_dependency(native_read):
                 projected = dict(common, start=earliest.isoformat(), end=earliest.isoformat(),
                     workCenterId=None, standardCapacityId=None, processingMinutes=None,
                     preparationMinutes=None, transferMinutes=None, totalWorkMinutes=None, phases=[],
@@ -385,6 +500,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
                     if (standard['kind'] != 'SHARED_ARRANGEMENT' or not checked['ready']
                             or str(net_minutes) != standard_minutes):
                         _error('PLAN_DATE_STANDARD_DAY_MISSING', '共用产能标准净加工分钟与已确认标准日版本不一致')
+                    if company_standard and standard_minutes != company_standard[1]:
+                        _error('PLAN_DATE_ORDER_STANDARD_CONFLICT', '共用产能换算分钟与公司新订单标准日冲突')
                     payload = time_basis_for_shared_capacity(shared, match['preparationDays'], match['transferDays'])
                     payload.update(standardCapacityHash=policies.physical_hash(capacity),
                         applicability={key: shared[key] for key in ('companyId', 'workCenterId', 'operationIds',
@@ -396,6 +513,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
                         bookings[center_key] = sorted(bookings.get(center_key, []) + shared_saved_bookings.get(center_key, []),
                             key=lambda value: value['start'])
                         shared_initialized.add(center_key)
+                elif company_standard:
+                    basis, standard_minutes = reader.order_capacity_basis(capacity, company_standard, match)
                 else:
                     basis, standard_minutes = reader.standard(capacity, earliest.date())
                 exact_scope = native_read['allocationRead']['sourceRead']['scope']
@@ -428,6 +547,8 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
                         if shared_capacity_fact(capacity, day) != shared:
                             _error('PLAN_DATE_BASIS_WINDOW_SPLIT_REQUIRED', '步骤消耗跨共用产能生效边界，必须重新读取')
                         current_basis = basis
+                    elif company_standard:
+                        current_basis = basis
                     else:
                         current_basis, current_minutes = reader.standard(capacity, day)
                         if current_basis['id'] != basis['id'] or current_minutes != standard_minutes:
@@ -456,6 +577,12 @@ def formal_plan_date_preview(plan, *, user, start_date, timezone, shared_saved_b
                         preparation=basis['payload']['preparation']['occupancy'], transfer=basis['payload']['transfer']['occupancy']))
                 if shared:
                     projected['sharedDailyCapacity'] = shared
+                if company_standard:
+                    policy = company_standard[0]
+                    projected['newOrderStandardDayPolicy'] = {
+                        'id': policy['id'], 'code': policy['code'], 'effectiveFrom': policy['effectiveFrom'],
+                        'salesOrderDate': item.sales_order.order_date.isoformat(),
+                    }
         except Exception as error:
             if not hasattr(error, 'code'):
                 raise

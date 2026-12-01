@@ -267,7 +267,16 @@ def _present(row):
     operations, transitions = _verify(row)
     source, schedule = row.source_snapshot, row.source_snapshot["sourceSchedule"]
     zone = schedule["timezone"]
-    lines = [{"id": item.pk, **{k: deepcopy(v) for k, v in item.source_snapshot.items() if k != "frozenStep"}} for item in operations]
+    work_time_labels = ("preparationTimeLabel", "processingTimeLabel", "transferTimeLabel", "totalWorkTimeLabel")
+    lines = []
+    for item in operations:
+        saved = item.source_snapshot
+        step = saved["frozenStep"]
+        line = {"id": item.pk, **{k: deepcopy(v) for k, v in saved.items() if k != "frozenStep"}}
+        line.update({key: step.get(key) for key in work_time_labels})
+        if step.get("workTimeRule"):
+            line["dailyOutputLabel"] = "无法统计"
+        lines.append(line)
     provenance = []
     for item in lines:
         proof = {k: item[k] for k in ("originalManufacturingOutputId", "effectiveManufacturingOutputId", "rootRoutingVersionId", "effectiveRoutingVersionId")}

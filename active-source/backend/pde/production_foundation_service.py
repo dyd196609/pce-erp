@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Case, IntegerField, Max, Prefetch, Value, When
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -407,6 +408,89 @@ def _organization_id(model, values, instance=None):
     return None
 
 
+
+def _project_standard_capacity_usage(records, rows):
+    from .manufacturing_capacity_scope import ENGINEERING_EOR_ONLY, capacity_usage_scope_proof
+    from .operation_requirement_service import OperationRequirementError
+    from .shared_work_center_capacity import historical_auxiliary_unit_matches
+
+    today = date.today()
+    superseded_ids = {row["dailyCapacityFact"].get("orderCapacityDecision", {}).get("replacesStandardCapacityId")
+                      for row in rows}
+    shared_scopes = {}
+    for row in rows:
+        fact = row["dailyCapacityFact"]
+        shared = fact.get("sharedDailyCapacity")
+        if shared:
+            scope = (shared["companyId"], fact["productTypeId"], fact["operationId"], shared["workCenterId"])
+            shared_scopes[scope] = shared["effectiveFrom"]
+            row["scheduleApplicabilityLabel"] = (
+                f"共用 {shared['workCenterCode']}，同日合计上限 "
+                f"{shared['quantity']} {fact['uomLabel']}，标准日 {shared['standardDayMinutes']} 分钟"
+            )
+
+    for record, row in zip(records, rows):
+        fact = row["dailyCapacityFact"]
+        semantics = fact["capacitySemantics"]
+        scope = (record.company_id, record.product_type_id, record.operation_id,
+                 record.operation.work_center_id if record.operation_id else None)
+        successor = shared_scopes.get(scope)
+        superseded = bool(successor and row["effective_from"] and row["effective_from"] < successor
+                          and historical_auxiliary_unit_matches(record))
+        superseded = superseded or record.pk in superseded_ids
+        if superseded:
+            effectivity = "已退出当前标准路线"
+        elif not record.is_active:
+            effectivity = "已停用"
+        elif record.effective_to and today > record.effective_to:
+            effectivity = "已失效"
+        elif not record.effective_from:
+            effectivity = "生效日期未提供"
+        elif today < record.effective_from:
+            effectivity = "待生效"
+        else:
+            effectivity = "在有效期内"
+
+        if superseded:
+            usage = "HISTORY"
+            row["scheduleApplicabilityLabel"] = "历史记录，已退出当前新单排程候选，旧单按原值回查"
+        elif "capacityUsageScope" in fact:
+            try:
+                proof = capacity_usage_scope_proof(record)
+            except OperationRequirementError:
+                proof = None
+            usage = ENGINEERING_EOR_ONLY if proof and proof["usageScope"] == ENGINEERING_EOR_ONLY else "UNVERIFIED"
+            if usage == ENGINEERING_EOR_ONLY:
+                row["scheduleApplicabilityLabel"] = "仅供工程核算；如有历史排程专用授权，按原授权范围回查"
+        elif effectivity in {"已停用", "已失效"}:
+            usage = "HISTORY"
+        elif fact.get("orderCapacityDecision", {}).get("quantified") is False:
+            usage = "CURRENT_APS"
+            decision = fact["orderCapacityDecision"]
+            row["scheduleApplicabilityLabel"] = ("无法统计日产量，本单经过时加工时间按准备加转运计算"
+                if decision.get("workTimeRule") else "已确认无法统计日产量；本单经过时工时待定")
+        elif effectivity == "在有效期内" and semantics["valid"] and (
+            fact["available"] or semantics["meaningCode"] == "NON_QUANTIFIED"
+        ):
+            usage = "CURRENT_APS"
+        else:
+            usage = "UNVERIFIED"
+
+        label, order = {
+            "CURRENT_APS": ("当前正式排程标准", 0),
+            "HISTORY": ("历史记录", 1),
+            ENGINEERING_EOR_ONLY: ("工程核算专用", 2),
+            "UNVERIFIED": ("排程用途待核", 3),
+        }[usage]
+        row.update(scheduleUsageCode=usage, scheduleUsageLabel=label, scheduleEffectivityLabel=effectivity,
+                   scheduleListOrder=order)
+        for field in ("preparationDays", "transferDays"):
+            value = fact[field]
+            row[f"{field}Label"] = f"{value} 天" if value is not None else "来源未提供"
+
+    rows.sort(key=lambda row: row["scheduleListOrder"])
+
+
 def _snapshot(instance, *, capacity_source_rules_cache=None, include_workload_source_selection=False):
     result = {"id": instance.pk}
     for field in instance._meta.concrete_fields:
@@ -759,7 +843,7 @@ class ProductionFoundationService:
     def list(entity, *, include_inactive=True, organization_id=None, source_scheme_operation_id=None):
         queryset = ProductionFoundationService.scoped_queryset(entity,organization_id=organization_id,include_inactive=include_inactive)
         if entity == "standard-capacities":
-            queryset = queryset.select_related("product_type", "uom", "operation", "work_center")
+            queryset = queryset.select_related("product_type", "uom", "operation__work_center", "work_center")
         elif entity == "work-centers":
             queryset = queryset.prefetch_related(Prefetch("standard_capacities",
                 queryset=StandardCapacity.objects.filter(time_basis="day", product_type__isnull=False)
@@ -773,6 +857,26 @@ class ProductionFoundationService:
             rows = [_snapshot(row, capacity_source_rules_cache=proof_cache) for row in records]
         else:
             rows = [_snapshot(row) for row in records]
+        if entity == "work-centers":
+            for row in rows:
+                shared = row.get("sharedDailyCapacity")
+                if not shared:
+                    continue
+                operation_names = {
+                    fact["operationId"]: fact["operationName"]
+                    for fact in row["dailyCapacityFacts"]
+                    if fact.get("sharedDailyCapacity") == shared and fact["operationName"]
+                }
+                if all(operation_id in operation_names for operation_id in shared["operationIds"]):
+                    names = "、".join(operation_names[operation_id] for operation_id in shared["operationIds"])
+                    unit = next(fact["uomLabel"] for fact in row["dailyCapacityFacts"]
+                                if fact.get("sharedDailyCapacity") == shared)
+                    row["dailyCapacitySummary"] = (
+                        f"{names}合计共用 {shared['quantity']} {unit}／标准生产日，"
+                        f"标准日 {shared['standardDayMinutes']} 分钟"
+                    )
+        elif entity == "standard-capacities":
+            _project_standard_capacity_usage(records, rows)
         if entity == "operations":
             from .operation_workload_source_service import project_operation_sources
             sources = {}
@@ -1101,7 +1205,58 @@ class ProductionFoundationService:
                 except (InvalidOperation, TypeError, ValueError):
                     raise ProductionFoundationError("APS_CAPACITY_DAY_TIME_INVALID",
                         "准备、转运时间必须为有限非负十进制天数或留空，不能使用布尔值。", {"field": field})
-            if values.get("measurement_status", getattr(instance, "measurement_status", None)) == "not_determinable":
+            from .shared_work_center_capacity import (
+                EXECUTION_MEASUREMENT, ORDER_DECISION, execution_measurement_fact,
+                execution_measurement_spec, order_capacity_spec,
+            )
+            conditions = values.get("conditions", getattr(instance, "conditions", {})) or {}
+            status = values.get("measurement_status", getattr(instance, "measurement_status", None))
+            if ORDER_DECISION in conditions:
+                spec = order_capacity_spec(conditions)
+                if (not spec or status not in {"measured", "not_determinable"}
+                        or spec.get("workTimeRule") and status != "not_determinable"
+                        or values.get("resource_scope", getattr(instance, "resource_scope", None)) != "work_center"
+                        or values.get("equipment_id", getattr(instance, "equipment_id", None)) is not None
+                        or conditions.keys() - {ORDER_DECISION}):
+                    raise ProductionFoundationError("ORDER_CAPACITY_DECISION_INVALID",
+                        "新单裁决产能须有正式裁决依据、独立用途和明确工作中心。")
+                if instance and ORDER_DECISION not in (instance.conditions or {}):
+                    raise ProductionFoundationError("ORDER_CAPACITY_SUCCESSOR_REQUIRED",
+                        "已存在产能的原始依据须保留，请另存有生效日期的新单裁决产能。")
+                if EXECUTION_MEASUREMENT in conditions[ORDER_DECISION]:
+                    from copy import copy
+                    from datetime import date
+                    candidate = copy(instance) if instance else StandardCapacity(company_id=user.company_id)
+                    for field, value in values.items():
+                        setattr(candidate, field, value)
+                    quantity_policy = execution_measurement_spec(conditions)
+                    start = date.fromisoformat(quantity_policy["effectiveFrom"])
+                    if candidate.company_id != user.company_id or execution_measurement_fact(candidate, start) is None:
+                        raise ProductionFoundationError("EXECUTION_MEASUREMENT_SCOPE_INVALID",
+                            "投产量和完成量不单独计量规则须与已批准的同公司、同工序、同工作中心工时主档一致。")
+                    exact_hash = quantity_policy.get("continuationSnapshotHash")
+                    if exact_hash:
+                        from planning.models import ProductionWorkOrderOperation
+                        continuation = ProductionWorkOrderOperation.objects.filter(
+                            work_order__company_id=user.company_id, operation_id=candidate.operation_id,
+                            work_center_id=candidate.work_center_id, snapshot_hash=exact_hash,
+                            workload_quantity__isnull=True, workload_uom__isnull=True, dependency_only=False,
+                        ).first()
+                        frozen = (continuation.source_snapshot or {}).get("frozenStep", {}) if continuation else {}
+                        if ((frozen.get("applicableCapacity") or {}).get("id") != candidate.pk
+                                or frozen.get("workTimeRule") != spec["workTimeRule"]):
+                            raise ProductionFoundationError("EXECUTION_MEASUREMENT_CONTINUATION_INVALID",
+                                "历史承接依据必须精确匹配本公司原工单工序及冻结工时主档。")
+                previous_id = spec.get("replacesStandardCapacityId")
+                if previous_id is not None:
+                    identity = {field: values.get(field, getattr(instance, field, None)) for field in (
+                        "product_type_id", "operation_id", "work_center_id", "uom_id")}
+                    effective = values.get("effective_from", getattr(instance, "effective_from", None))
+                    if not effective or not StandardCapacity.objects.filter(
+                            company_id=user.company_id, pk=previous_id, effective_from__lt=effective, **identity).exists():
+                        raise ProductionFoundationError("ORDER_CAPACITY_PREDECESSOR_MISMATCH",
+                            "前版产能必须属于同公司、同产品、同工序、同工作中心和同单位，且先于裁决生效。")
+            elif status == "not_determinable":
                 raise ProductionFoundationError("CAPACITY_LEGACY_STATUS_NOT_ALLOWED",
                     "历史“适用但无法确定”不能新增或继续维护为有效产能类别。请按工艺及实际范围维护正数或0；不经过须有正式适用性依据，NULL或缺记录不能推断为不经过。")
             try:

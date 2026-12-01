@@ -387,7 +387,7 @@ def _preview(plan, actor, active=()):
         if step["applicability"]["result"] == "REQUIRED"
         and step.get("capacityDateMode") != "AUXILIARY_NO_INDEPENDENT_DATE"
         for fact in step.get("dailyCapacity", [])
-        if fact.get("quantity") is not None and Decimal(fact["quantity"]) > 0})
+        if (fact.get("quantity") is not None and Decimal(fact["quantity"]) > 0 or step.get("workTimeRule"))})
     zones = set()
     from pde.manufacturing_time_policy_service import read_revision
     for center in centers:
@@ -397,7 +397,8 @@ def _preview(plan, actor, active=()):
     if len(zones) != 1:
         _fail("SCHEDULE_RESOURCE_TIMEZONE_AMBIGUOUS", "路线有效工作制度未给出唯一业务时区。")
     shared_centers = {fact["workCenterId"] for step in readiness["steps"]
-        for fact in step.get("dailyCapacity", []) if fact.get("sharedDailyCapacity") and fact["available"]}
+        for fact in step.get("dailyCapacity", [])
+        if fact.get("sharedDailyCapacity") and fact["available"] or step.get("workTimeRule")}
     shared_bookings = {}
     for row in active:
         if row.work_center_id in shared_centers:

@@ -64,7 +64,7 @@
             <div><dt>原制造输出 / 有效制造输出ID</dt><dd>{{ row.originalManufacturingOutputId }} / {{ row.effectiveManufacturingOutputId }}</dd></div>
           </dl>
           <h4>正式工单工序</h4>
-          <p>工序与路线逐条保留正式来源；空字段表示来源未登记或不适用，不用工单总数量补齐工序工作量。</p>
+          <p>工单按各工序的汇总作业量及单位承接。封边部位、钻孔位置等实操要求，根据图纸或备注说明。</p>
           <PceEnterpriseListTable :ref="element => operationsTable.tableRef = element" :contract="operationsContract" page-id="production-work-order-operations" table-id="production-work-order-operations-table"
             :rows="operationRows" :table-rows="operationsTable.filteredRows" :filter-schema="operationFilters" :filters="operationsTable.filters"
             v-model:quick-search="operationsTable.quickSearch" :advanced-visible="operationsTable.advancedVisible" :selected-count="operationsTable.selectedRows.length"
@@ -201,6 +201,8 @@ const stepsContract = createPceEnterpriseListContract({ pageCode: 'work-order-re
 const reservationsContract = createPceEnterpriseListContract({ pageCode: 'work-order-reception-reservations', pageType: 'list', title: '工单接收来源占用', moduleCode: 'MES' })
 const operationsContract = createPceEnterpriseListContract({ pageCode: 'production-work-order-operations', pageType: 'list', title: '正式生产工单工序', moduleCode: 'MES' })
 const operationFields = Object.freeze([{key:'sequence',label:'正式工序顺序'},{key:'workCenterName',label:'工作中心'},{key:'workloadLabel',label:'工序工作量与单位'},
+  {key:'dailyOutputLabel',label:'日产量说明'},
+  ...stepFields.filter(field => !['startLabel', 'endLabel'].includes(field.key)),
   {key:'startLabel',label:'计划开始时间'},{key:'endLabel',label:'计划完成时间'},{key:'rootRoutingVersionId',label:'根路线版本ID'},{key:'effectiveRoutingVersionId',label:'有效路线版本ID'},
   {key:'rootStepId',label:'根排程步骤ID'},{key:'effectiveStepId',label:'有效排程步骤ID'},
   {key:'originalManufacturingOutputId',label:'原制造输出ID'},{key:'effectiveManufacturingOutputId',label:'有效制造输出ID'}])

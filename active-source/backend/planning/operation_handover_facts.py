@@ -399,12 +399,14 @@ def read_operation_outputs(*,user,task_id=None,output_id=None,work_order_id=None
         'expectedAssignmentHash':task.assignment_hash,'expectedStartId':ctx['start'].pk if ctx['start'] else None,
         'expectedStartSnapshotHash':ctx['snapshot'].get('startSnapshotHash'),'expectedReleaseRevision':account.get('releaseRevision'),
         'expectedProductionRevision':account.get('productionRevision'),'uomId':task.workload_uom_id} if task else None)
+    from .operation_output_manifest import selection as manifest_selection
     return {'contractVersion':OUTPUT_CONTRACT,'moduleCode':'production-operation-output','factSource':'server','currentStateSource':'server',
         'usagePurpose':task.work_order.usage_purpose if task else 'MIXED_AUTHORIZED','purposeLabel':('正式生产用途来源（独立开发测试环境）' if task and task.work_order.usage_purpose=='PRODUCTION_USE' else '隔离测试用途；批次、数量及办理账号沿真实TEST来源追溯'),
         'companyId':actor.company_id,'currentActorEvidence':q['currentActorEvidence'],'taskOptions':options,
         'outputs':outputs,'selectedOutput':selected,'selectedTask':None if not task else {**_task_option(task),'directoryOnly':False,
             'qualificationEvaluated':True,'expectations':expectations,'reports':ctx['records'],
-            'reportCoverageOptions':_coverage_options(ctx) if ctx['quantified'] else []},
+            'reportCoverageOptions':_coverage_options(ctx) if ctx['quantified'] else [],
+        'batchManifestPreparation':manifest_selection(actor, ctx)},
         'quantityAccounts':[account] if account else [],'selectedQuantityAccount':account,
         'slices':_slices(task) if task else [],'qualification':q,'availableActions':actions,
         'detailFactsIncluded':bool(task),'statusLabel':'当前正式产出及数量事实已读取' if task else '正式任务目录已读取，请选择来源任务',

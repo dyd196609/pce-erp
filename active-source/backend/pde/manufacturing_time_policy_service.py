@@ -213,6 +213,8 @@ def validate_model_record(row):
                 _model_invalid(path, '制造时间引用必须属于同一公司。')
     if shared and (row.shared_version.kind != Policy.Kind.SHARED_ARRANGEMENT or row.shared_version.status != 'confirmed'):
         _model_invalid('sharedVersionId', '制度引用必须指向同公司已确认共用版本。')
+    if row.kind == Policy.Kind.WC_APPLICATION and row.shared_version.payload.get('newOrderStandardDay') is True:
+        _model_invalid('sharedVersionId', '新订单产能换算标准日不能作为实际工作时段。')
     if row.kind == Policy.Kind.CAPACITY_TIME_BASIS:
         source = row.payload.get('standardDaySource', 'UNRESOLVED')
         if ((source == 'WORK_SYSTEM_REVISION') != bool(shared)
@@ -908,6 +910,13 @@ def _confirmed_scope(row):
 
 def _check_chain(row):
     confirmed = list(_confirmed_scope(row))
+    if row.kind == Policy.Kind.SHARED_ARRANGEMENT:
+        company_standard = row.payload.get('newOrderStandardDay') is True
+        if confirmed and company_standard != (confirmed[-1].payload.get('newOrderStandardDay') is True):
+            _fail('POLICY_SCOPE_IMMUTABLE', '共用工作制度与新订单标准日的用途不能通过修订互换。')
+        if company_standard and Policy.objects.filter(company_id=row.company_id, kind=row.kind,
+                status='confirmed', payload__newOrderStandardDay=True).exclude(scope_key=row.scope_key).exists():
+            _fail('POLICY_CONFLICT', '同一公司只能沿原版本链维护一套新订单标准日。')
     for candidate in confirmed:
         _verify(candidate)
     if not confirmed:
