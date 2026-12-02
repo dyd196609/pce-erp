@@ -31,11 +31,11 @@
         <nav aria-label="岗位原业务入口"><router-link v-for="link in activeGroup.links" :key="link.pageUrl" :to="link.pageUrl">{{ link.label }}</router-link></nav>
         <nav aria-label="待办与历史分开查看" v-if="activeGroup.loadStatus !== 'permission_denied' && activeGroup.loadStatus !== 'read_failed'">
           <router-link :to="roleRoute(activeGroup.key, 'pending')">待处理 {{ activeGroup.total === null ? '数量未提供' : activeGroup.total + ' 项／单（按本岗口径）' }}</router-link>
-          <router-link :to="roleRoute(activeGroup.key, 'records')">授权记录 {{ activeGroup.recordCount === null ? '数量未知' : activeGroup.recordCount + ' 条' }}（非待办）</router-link>
+          <router-link :to="roleRoute(activeGroup.key, 'records')">授权记录 {{ activeGroup.recordCount === null ? '数量未知' : (activeGroup.taskReadFailureCount ? '已核验 ' : '') + activeGroup.recordCount + ' 条' }}（非待办）</router-link>
           <router-link v-if="activeGroup.key === 'production'" :to="roleRoute(activeGroup.key, 'handovers')">工序交接单 {{ activeGroup.relatedTodos.length }} 单</router-link>
         </nav>
-        <template v-if="activeGroup.recordCount !== null && (recordMode || route.query.list === 'handovers' || activeGroup.total !== null)">
-          <h4>{{ recordMode ? '授权原记录' : route.query.list === 'handovers' ? '职责内工序交接单' : '当前待处理明细' }}</h4><p>{{ activeGroup.countBasis }} {{ recordMode ? '已审核、已入库记录不计入待办。' : '原动作是否可办，以详情页当次服务核验为准。' }}</p>
+        <template v-if="activeGroup.recordCount !== null && (recordMode || route.query.list === 'handovers' || activeGroup.total !== null || (activeGroup.taskReadFailureCount && activeGroup.todos.length))">
+          <h4>{{ recordMode ? '授权原记录' : route.query.list === 'handovers' ? '职责内工序交接单' : activeGroup.taskReadFailureCount ? '已核验待办明细' : '当前待处理明细' }}</h4><p>{{ activeGroup.countBasis }} {{ recordMode ? '已审核、已入库记录不计入待办。' : '原动作是否可办，以详情页当次服务核验为准。' }}</p>
           <PceEnterpriseListTable :key="activeGroup.key + ':' + recordMode" :ref="element => table.tableRef = element" :contract="listContract" page-id="enterprise-home"
             :table-id="'enterprise-home-' + activeGroup.key + (recordMode ? '-records' : '-pending')" :rows="rows" :table-rows="table.filteredRows" :filter-schema="homeFilters"
             :filters="table.filters" :quick-search="table.quickSearch" :advanced-visible="table.advancedVisible" :selected-count="table.selectedRows.length"
@@ -119,7 +119,7 @@ watch(()=>route.query.role,(role,previous)=>{
  // An explicit link to the already selected default view only changes the URL.
  if((role||defaultOfficeRole(profile.value))!==(previous||defaultOfficeRole(profile.value)))refresh()
 })
-const observability=inject(PAGE_OBSERVABILITY_ACTIONS_KEY,null),provider={factOwner:'enterprise-home',refresh,buildDiagnostics:()=>({factOwner:'enterprise-home',factSource:'server',strictFacts:surface.value,officeFacts:officeFacts.value,passed:refreshStatus.value==='success'&&!officeFacts.value?.results.some(r=>r.state==='read_failed')&&!facts.value?.roleGroups?.some(g=>g.loadStatus==='read_failed')})}
+const observability=inject(PAGE_OBSERVABILITY_ACTIONS_KEY,null),provider={factOwner:'enterprise-home',refresh,buildDiagnostics:()=>({factOwner:'enterprise-home',factSource:'server',strictFacts:surface.value,officeFacts:officeFacts.value,passed:refreshStatus.value==='success'&&!officeFacts.value?.results.some(r=>r.state==='read_failed')&&!facts.value?.taskReadFailureCount&&!facts.value?.roleGroups?.some(g=>g.loadStatus==='read_failed')})}
 function authChanged(){requestId++;profile.value=null;facts.value=null;surface.value=null;refresh()}
 watch(()=>[route.path,route.fullPath,officeRole.value],([path,fullPath,role])=>{if(path==='/home'&&role==='management'){managementScrollOwned=true;homeScrollKey='home-scroll:'+fullPath}})
 onMounted(async()=>{observability?.register?.(provider);window.addEventListener('pce:authentication-changed',authChanged);await refresh();if(officeRole.value==='management'){managementScrollOwned=true;const saved=workPresentation.read(homeScrollKey);if(saved&&homeScrollOwner===workPresentation.epoch())homeScrollRef.value?.$el?.scrollTo({top:saved.top,left:0})}})

@@ -10,10 +10,11 @@ from .workshop_task_models import ProductionWorkshopTask as Task
 from .finished_goods_models import ProductionFinishedGoodsTransfer as Transfer
 
 @scoped_execution_read
-def read_entry(user,work_order_id=None,directory=False):
+def read_entry(user,work_order_id=None,directory=False,*,own_source_failures=None,own_archived_completions=None):
     if work_order_id is not None and (type(work_order_id) is not int or work_order_id<=0):raise PlanningBusinessError('MES_ENTRY_QUERY_INVALID','工单须为准确正整数。',http_status=400)
     actor,_ = _actor(user)
-    _,own = owned_tasks(actor)
+    _,own = owned_tasks(actor, source_failures=own_source_failures, archived_completions=own_archived_completions)
+    archived_completions = own_archived_completions or {}
     candidates=Task.objects.filter(company_id=actor.company_id,work_order__usage_purpose__in=('TEST_BUSINESS','PRODUCTION_USE')).select_related('work_order','workshop','work_center','source_operation','workload_uom')
     review=[]
     for task in candidates:
@@ -101,6 +102,7 @@ def read_entry(user,work_order_id=None,directory=False):
     for task in visible.values():
         verify_task.validate_only(task)
         start=starts.get(task.pk);approved=generations.get(task.pk)
+        archived = archived_completions.get(task.pk)
         reviewer=approved.approval_decision.actor if approved and approved.approval_decision_id else None
         rows.append({'id':task.pk,'no':task.no,'workOrderNo':task.work_order.no,
             'operationName':task.source_snapshot['operation']['operationName'],
@@ -111,8 +113,10 @@ def read_entry(user,work_order_id=None,directory=False):
             'employeeName':task.assignment_snapshot.get('employeeName'),'plannedStart':task.source_snapshot['operation']['start'],
             'startedAt':start.started_at.isoformat() if start else None,
             'reportCount':counts.get(task.pk,0),
-            'statusLabel':'已有独审完工记录（详情页核验当前证明）' if approved else '已有开工记录' if start else '待开工',
-            'reportUrl':'/planning/operation-reports?taskId='+str(task.pk) if task.pk in own_ids else None,
+            'statusLabel': archived['statusLabel'] + '（原冻结凭证已核验）' if archived else
+                '已有独审完工记录（详情页核验当前证明）' if approved else '已有开工记录' if start else '待开工',
+            'reportUrl': ('/planning/operation-completions?taskId=' if archived else '/planning/operation-reports?taskId=')
+                + str(task.pk) if task.pk in own_ids else None,
             'reviewUrl':'/planning/operation-completions?taskId='+str(task.pk)})
     return {'factSource':'server','companyId':actor.company_id,'currentActorEvidence':{'userId':actor.pk,'username':actor.username},
         'statusLabel':'按当前有效职责读取；导航不授予写权限','scopeLabel':'本人执行及授权独审范围' if rows else '已核实本人授权任务；请选择工单或跨单目录' if own or review else '本人所属车间的正式任务准备及派工范围' if dispatch_links else '仓管仅查看本人指定成品交接及入库' if warehouse else '当前无有效MES执行、独审或成品接收职责',

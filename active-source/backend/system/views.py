@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from .models import (
     User,
@@ -203,6 +203,35 @@ class LoginView(APIView):
         return Response({"token": token, "user": user_data})
 
 
+class VerifyLegacyAccountShortcutsView(APIView):
+    # Resolve only login names and display names previously saved in this browser.
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        candidates = request.data.get("candidates") if isinstance(request.data, dict) else None
+        if not isinstance(candidates, list) or not 1 <= len(candidates) <= 100:
+            return Response({"error": "请提交有效的本机旧书签。"}, status=400)
+        requested = set()
+        for candidate in candidates:
+            if (
+                not isinstance(candidate, dict)
+                or set(candidate) != {"username", "label"}
+                or any(not isinstance(value, str) or not 1 <= len(value) <= 150
+                       for value in candidate.values())
+            ):
+                return Response({"error": "本机旧书签格式不正确。"}, status=400)
+            requested.add((candidate["username"], candidate["label"]))
+        from sales.followup_models import CustomerAccountBinding
+        company_id = request.user.company_id
+        if CustomerAccountBinding.objects.filter(account_id=request.user.pk).exists():
+            return Response({"companyId": company_id, "accounts": []})
+        users = User.objects.filter(company_id=company_id, is_active=True, last_login__isnull=False,
+            username__in={username for username, _ in requested}).values("id", "username", "real_name", "company_id")
+        accounts = [user for user in users if (user["username"], user["real_name"] or user["username"]) in requested]
+        return Response({"companyId": company_id, "accounts": accounts})
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 def api_login(request):
@@ -241,6 +270,16 @@ def api_login(request):
                 {"error": "所属公司已退出有效经营范围，请联系管理员纠正登录范围"},
                 status=401,
             )
+
+        expected_account = data.get("expectedAccount")
+        if expected_account is not None and (
+            not isinstance(expected_account, dict)
+            or set(expected_account) not in ({"companyId"}, {"companyId", "userId"})
+            or any(type(value) is not int for value in expected_account.values())
+            or expected_account["companyId"] != user.company_id
+            or expected_account.get("userId", user.pk) != user.pk
+        ):
+            return JsonResponse({"error": "书签账户与当前公司或正式账户不一致，请重新打开书签。"}, status=409)
 
         from sales.followup_models import CustomerAccountBinding
 

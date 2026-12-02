@@ -1,8 +1,8 @@
 import axios from 'axios'
 import { getTabAuthToken } from '../meta/runtime/tabAuthenticationContext.js'
 
-export async function authenticateEnterprise({ username, password }) {
-  const response = await axios.post('/api/auth/login/', { username, password }, {
+export async function authenticateEnterprise({ username, password, expectedAccount }) {
+  const response = await axios.post('/api/auth/login/', { username, password, ...(expectedAccount ? { expectedAccount } : {}) }, {
     withCredentials: true,
     withXSRFToken: true,
     xsrfCookieName: 'csrftoken',
@@ -40,4 +40,13 @@ export async function exchangeTabAuthenticationHandoff(handoffCode, targetPath) 
     handoffCode, targetPath,
   }, { withCredentials: true })
   return response.data || {}
+}
+
+export async function resolveLegacyAccountShortcuts(candidates) {
+  const token = getTabAuthToken()
+  if (!token) return { accounts: [] }
+  const response = await axios.post('/api/auth/account-shortcuts/verify/', { candidates }, {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+  return response.data
 }

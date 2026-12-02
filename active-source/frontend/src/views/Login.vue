@@ -11,14 +11,15 @@
         <p class="login-intro">多企业共用入口，登录后按授权进入企业工作范围。</p>
         <el-alert v-if="returnTarget" title="登录成功后返回原工作位置" type="info" show-icon :closable="false" class="return-alert" />
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="handleLogin">
-          <details class="account-picker"><summary>选择账户（查看完整账号）<span v-if="selectedAccount"> · {{ selectedAccount.label }}</span></summary><div class="account-options"><p v-if="!accounts.length">尚无账户书签，请手工输入原账号。</p><button v-for="account in accounts" :key="account.username" type="button" @click="selectAccount(account)"><strong>{{ account.label }}</strong><span v-if="account.label !== account.username">{{ account.username }}</span></button></div></details>
+          <details class="account-picker"><summary>选择账户（查看完整账号）<span v-if="selectedAccount"> · {{ selectedAccount.label }}</span></summary><div class="account-options"><p v-if="!accounts.length">尚无账户书签，请手工输入原账号。</p><button v-for="account in accounts" :key="account.username" type="button" :disabled="loading" @click="selectAccount(account)"><strong>{{ account.label }}</strong><span v-if="account.label !== account.username">{{ account.username }}</span></button></div></details>
           <el-form-item label="账号" prop="username">
-            <el-input ref="usernameInputRef" v-model="form.username" name="username" aria-label="账号" autocomplete="username" placeholder="请输入原登录账号，不是姓名" autocapitalize="none" spellcheck="false" />
+            <el-input ref="usernameInputRef" v-model="form.username" name="username" :readonly="Boolean(loginTarget)" :disabled="loading" aria-label="账号" autocomplete="username" placeholder="请输入原登录账号，不是姓名" autocapitalize="none" spellcheck="false" />
           </el-form-item>
           <p v-if="form.username" class="selected-account-value">登录账号：{{ form.username }}</p>
+          <el-button v-if="loginTarget" :disabled="loading" link type="primary" @click="clearTarget">手工输入其他账号</el-button>
           <el-form-item label="密码" prop="password">
             <div class="password-control">
-              <el-input ref="passwordInputRef" v-model="form.password" name="password" aria-label="密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="密码" />
+              <el-input :key="loginTarget?.username || 'manual-login'" ref="passwordInputRef" v-model="form.password" name="password" :disabled="loading" aria-label="密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="密码" />
               <button type="button" class="password-toggle" :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :aria-pressed="passwordVisible" @click="togglePassword">{{ passwordVisible ? '隐藏' : '显示' }}</button>
             </div>
           </el-form-item>
@@ -30,23 +31,48 @@
   </main>
 </template>
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Box, CircleCheck } from '@element-plus/icons-vue'
 import { authenticateEnterprise } from '../api/auth.js'
 import { useUserStore } from '../stores/counter.js'
 import { UI_BRAND } from '../meta/runtime/uiBranding.js'
-import { normalizeAccountShortcut, rememberAccountShortcut, readAccountShortcuts } from '../meta/runtime/accountShortcuts.js'
+import {
+  bookmarkLoginTarget, isAccountShortcutStorageEvent, loginRequestCredentials, readAccountShortcuts,
+  rememberAuthenticatedShortcut,
+} from '../meta/runtime/accountShortcuts.js'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
-const form = reactive({ username: normalizeAccountShortcut({ username: route.query.username })?.username || '', password: '' })
-const accounts = ref(readAccountShortcuts())
-const selectedUsername = ref('')
-const selectedAccount = computed(() => accounts.value.find(row => row.username === selectedUsername.value))
-function selectAccount(account) { selectedUsername.value = account.username; form.username = account.username; form.password = ''; document.activeElement?.closest('details')?.removeAttribute('open') }
+const loginTarget = ref(bookmarkLoginTarget(route.query))
+const form = reactive({ username: loginTarget.value?.username || '', password: '' })
+const accounts = ref([])
+const selectedAccount = computed(() => accounts.value.find(row => row.username === loginTarget.value?.username))
+function refreshAccounts() { accounts.value = readAccountShortcuts(undefined, loginTarget.value?.companyId) }
+function syncBookmarks(event) { if (isAccountShortcutStorageEvent(event)) refreshAccounts() }
+function setTarget(account) {
+  loginTarget.value = account
+  form.username = account?.username || ''
+  form.password = ''
+  refreshAccounts()
+}
+function selectAccount(account) {
+  setTarget(account)
+  document.activeElement?.closest('details')?.removeAttribute('open')
+  nextTick(() => passwordInputRef.value?.focus())
+}
+function clearTarget() {
+  setTarget(null)
+  const { username, companyId, accountId, ...query } = route.query
+  router.replace({ path: route.path, query })
+  nextTick(() => usernameInputRef.value?.focus())
+}
+watch(() => [route.query.username, route.query.companyId, route.query.accountId],
+  () => setTarget(bookmarkLoginTarget(route.query)))
+onMounted(() => { refreshAccounts(); window.addEventListener('storage', syncBookmarks) })
+onBeforeUnmount(() => window.removeEventListener('storage', syncBookmarks))
 const capabilities = [
  {title:'营销管理',detail:'客户管理·接单审批',path:'M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5'},
  {title:'工程管理',detail:'工序工艺·拆单核算·标准产能',path:'M3 5h18v14H3z M7 9h4v6H7z M14 9h4 M14 13h4'},
@@ -75,29 +101,29 @@ async function handleLogin() {
   if (loading.value) return
   // Browser autofill may update native controls before Vue receives an input event.
   const username = usernameInputRef.value?.input?.value, password = passwordInputRef.value?.input?.value
-  if (typeof username === 'string') {
-    // Never silently substitute a selected identity for an edited/autofilled value.
-    if (selectedUsername.value && username !== selectedUsername.value) {
-      selectedUsername.value = ''
-      form.username = username
-      ElMessage.error('账号输入已被修改或自动填充，请重新选择账户，或手工输入完整原登录账号后再登录。')
-      return
-    }
-    form.username = username
+  if (loginTarget.value && typeof username === 'string' && username !== loginTarget.value.username) {
+    usernameInputRef.value.input.value = loginTarget.value.username
+    if (passwordInputRef.value?.input) passwordInputRef.value.input.value = ''
+    form.password = ''
+    ElMessage.warning('浏览器自动填充了其他账号。请选择目标账号的密码，或输入其原密码。')
+    passwordInputRef.value?.focus()
+    return
   }
-  if (accounts.value.some(row => row.identitySource === 'authenticated-profile' && row.label !== row.username && row.label === form.username)) {
+  const credentials = loginRequestCredentials(loginTarget.value, username ?? form.username, password ?? form.password)
+  form.username = credentials.username
+  if (!loginTarget.value && accounts.value.some(row => row.identitySource === 'authenticated-profile' && row.label !== row.username && row.label === form.username)) {
     ElMessage.error('此处需要原登录账号，不能使用人员姓名。请在“选择账户”中选择对应原账号，或手工输入完整原账号。')
     return
   }
-  if (typeof password === 'string') form.password = password
+  form.password = credentials.password
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
   loading.value = true
   try {
-    const authentication = await authenticateEnterprise(form)
+    const authentication = await authenticateEnterprise(credentials)
     userStore.setToken(authentication.token)
     userStore.setUserInfo(authentication.user)
-    try { rememberAccountShortcut({ username: authentication.user.username, label: authentication.user.real_name, identitySource: 'authenticated-profile' }) } catch { /* login works when local preference storage is disabled */ }
+    try { rememberAuthenticatedShortcut(authentication.user) } catch { /* login works with preference storage disabled */ }
     form.password = ''
     ElMessage.success('登录成功')
     const requested = typeof route.query.redirect === 'string' ? route.query.redirect : ''

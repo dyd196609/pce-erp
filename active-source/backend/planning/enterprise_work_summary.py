@@ -14,6 +14,7 @@ from .operation_completion_generation_models import OperationCompletionGeneratio
 from workflow_runtime.models import BusinessStateTransition
 from .operation_completion_contract import OBJECT
 from .services import PlanningBusinessError
+from pde.order_routing_execution_service import ArrangementError
 
 CONTRACT='PCE-ENTERPRISE-WORK-SUMMARY-V2'
 
@@ -53,7 +54,8 @@ def read_summary(user):
     records=Task.objects.filter(company_id=actor.company_id,work_order__usage_purpose__in=('TEST_BUSINESS','PRODUCTION_USE')).select_related(
         'execution_employee','source_operation__work_center','workshop','work_center','work_order__source_schedule__execution_arrangement__source_calculation__sales_order_item__sales_order')
     from .mes_native_navigation import owned_tasks
-    _,native_owned=owned_tasks(actor)
+    source_failures={}; archived_completions={}
+    _,native_owned=owned_tasks(actor, source_failures=source_failures, archived_completions=archived_completions)
     own={t.pk:t for t in native_owned};review={}
     can_review=_authority(actor,'production.operation.complete.read',None,actor.pk)[0]
     for task in records:
@@ -102,9 +104,14 @@ def read_summary(user):
             result['alerts'].append({'objectNo':no,'reason':'；'.join(reasons),'pageUrl':url,'source':'native disabledReason'})
     def read_item(kind,key,no,url,reader,project):
         try:project(reader())
-        except PlanningBusinessError as e:
-            if e.http_status==403 and e.code in {'OPERATION_REPORT_READ_DENIED','OPERATION_REPORT_TASK_NOT_VISIBLE','OPERATION_COMPLETION_READ_DENIED','OPERATION_COMPLETION_TASK_NOT_VISIBLE','HANDOVER_READ_DENIED','HANDOVER_NOT_VISIBLE','FG_READ_DENIED','FG_TRANSFER_NOT_VISIBLE'}:return
-            # Source inconsistency must not become an empty/zero work summary.
+        except (PlanningBusinessError, ArrangementError) as e:
+            if getattr(e, "http_status", 409)==403 and e.code in {'OPERATION_REPORT_READ_DENIED','OPERATION_REPORT_TASK_NOT_VISIBLE','OPERATION_COMPLETION_READ_DENIED','OPERATION_COMPLETION_TASK_NOT_VISIBLE','HANDOVER_READ_DENIED','HANDOVER_NOT_VISIBLE','FG_READ_DENIED','FG_TRANSFER_NOT_VISIBLE'}:return
+            if kind in {'start', 'report', 'completionReplacement', 'review'} and e.code in {
+                    'MES_FORMAL_NATIVE_SOURCE_UNPROVEN', 'MES_HISTORICAL_SOURCE_UNPROVEN',
+                    'OPERATION_START_HISTORY_INCONSISTENT'}:
+                source_failures[key]={'taskId':key,'taskNo':no,'workOrderNo':visible[key].work_order.no,
+                    'errorCode':e.code,'errorMessage':getattr(e,'message',str(e)),'kind':kind}
+                return
             raise
     for pk,task in candidates.items():
         if pk in own and pk not in starts:
@@ -158,7 +165,11 @@ def read_summary(user):
     result['executableActionCount']=sum(a['enabled'] for row in result['items'] for a in row['actions'])
     result['activeOwnTaskCount']=len(set(candidates)&set(own)&starts)
     from .enterprise_home_projection import role_groups
-    result['roleGroups']=role_groups(actor,result,own,review,can_review,warehouse)
+    result['roleGroups']=role_groups(actor,result,own,review,can_review,warehouse,source_failures,archived_completions)
+    result.update(verifiedItemCount=len(result['items']), taskReadFailures=list(source_failures.values()),
+        taskReadFailureCount=len(source_failures))
+    if source_failures:
+        result.update(total=None, executableActionCount=None, activeOwnTaskCount=None)
     result['rolePresentationContract']='PCE-ROLE-HOME-20261115-B3-R1'
     result['combinedRoleTotalSupported']=False
     return result

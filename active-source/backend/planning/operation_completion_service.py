@@ -100,12 +100,18 @@ def _role(actor, action, task):
 
 def _bundle(task, actor):
     start = Start.objects.filter(task_id=task.pk).first()
-    source = starts._source(task, actor)
+    from .operation_predecessor_authority import _historical_proof_only
+    if _historical_proof_only.get() and start and _has_archived_preparation(task):
+        from .mes_formal_source_admission import source as formal_source
+        source = formal_source(task, actor, historical_start=start)
+    else:
+        source = starts._source(task, actor)
     if not start:
         return {'ready':False, 'issues':['任务尚无正式开工记录，不能申请或确认完工。'],
             'start':None, 'reports':[], 'quantity':None, 'snapshot':None, 'snapshotHash':None,
             'reportSetHash':_hash([]), 'startHash':None, 'source':source}
-    starts._verify_record(start, task)
+    if not source.get('historicalOnly'):
+        starts._verify_record(start, task)
     if getattr(task, 'execution_mode', 'QUANTIFIED') != 'QUANTIFIED':
         return _nonquantified_bundle(task, actor, start, source)
     unit, unit_snapshot = reports._unit(task)
@@ -132,8 +138,8 @@ def _bundle(task, actor):
 def _nonquantified_bundle(task, actor, start, source):
     from .operation_execution_mode import task_execution_mode
     from .operation_execution_confirmation_service import _history as execution_history, quantity_facts
-    mode=task_execution_mode(task,actor=actor)
     frozen_mode=task_execution_mode(task,verify_current=False)
+    mode=frozen_mode if source.get('historicalOnly') else task_execution_mode(task,actor=actor)
     confirmation=execution_history(task,start)
     evidence=[] if not confirmation else [{'proofType':'ACTUAL_EXECUTION_CONFIRMATION',
         'ref':confirmation['ref'],'proofHash':confirmation['proofHash'],
@@ -463,6 +469,38 @@ def _mode_display(task,actor,bundle):
 from .operation_resource_read_scope import scoped_execution_read
 
 
+def _has_archived_preparation(task):
+    if task.work_order.usage_purpose != 'PRODUCTION_USE' or task.execution_mode != 'NON_QUANTIFIED_REQUIRED':
+        return False
+    proof = task.source_snapshot.get('modeSourceProof') or {}
+    preparation = proof.get('preparation') or {}
+    resolution = preparation.get('capacityResolution') or {}
+    return (proof.get('sourceAuthority') == 'NATIVE_PDE_APPLICABILITY_AND_PREPARATION'
+        and resolution.get('code') in ('CONFIRMED_ZERO', 'FORMAL_AUXILIARY_ZERO_REFERENCE'))
+
+
+def _read_bundle(task, actor):
+    from .operation_completion_v3_authority import validated_bundle
+    from .operation_predecessor_authority import _historical_proof_only
+    from .services import PlanningBusinessError
+    try:
+        return validated_bundle(task, actor)
+    except PlanningBusinessError as error:
+        if error.code != 'MES_FORMAL_NATIVE_SOURCE_UNPROVEN' or not _has_archived_preparation(task):
+            raise
+        token = _historical_proof_only.set(True)
+        try:
+            history_bundle = validated_bundle(task, actor)
+            completion = _history(task, history_bundle)
+        finally:
+            _historical_proof_only.reset(token)
+        if not (history_bundle['ready'] and completion and completion['statusCode'] == 'completed'):
+            raise
+        current_reason = '；'.join(dict.fromkeys(error.message.split('；')))
+        return {**history_bundle, 'ready': False, 'archivedCompletion': completion,
+            'issues': ['仅可回查已生效历史。当前办理资格未通过：' + current_reason]}
+
+
 @scoped_execution_read
 def read_operation_completions(*,user,task_id=None,readback_query=None,_verified_stage=None,work_order_id=None):
     register_actions(); actor,runtime_scope=receipt._actor(user)
@@ -489,7 +527,7 @@ def read_operation_completions(*,user,task_id=None,readback_query=None,_verified
         from pde.order_routing_execution_service import ArrangementError
         before_count=len(tasks)
         try:
-            bundle=validated_bundle(task,actor);stage=None
+            bundle=_read_bundle(task,actor);stage=None
             if task.execution_mode=='QUANTIFIED':
                 if _verified_stage is not None and task_id==task.pk:
                     if not isinstance(_verified_stage,_CompletionReadStage):
@@ -497,7 +535,7 @@ def read_operation_completions(*,user,task_id=None,readback_query=None,_verified
                     stage=_verified_stage;stage.validate(task,actor,bundle)
                 else:stage=completion_read_stage(task,actor,bundle)
                 completion=stage.current
-            else:completion=_history(task,bundle)
+            else:completion=bundle.get('archivedCompletion') or _history(task,bundle)
             q_request=_qualification(actor,task,bundle,completion,'request'); q_review=_qualification(actor,task,bundle,completion,'approve')
             qualification=q_request if owned else q_review
             progress=_record_progress(task,completion,qualification)
@@ -533,7 +571,8 @@ def read_operation_completions(*,user,task_id=None,readback_query=None,_verified
                     'effectiveReceptionAuthority':bundle['source']['effectiveReceptionAuthority']}
                     if task.source_snapshot.get('executionResourceSelectionRef') else {}),
                 'qualification':qualification,'requestQualification':q_request,'reviewQualification':q_review,
-                'stateMachineConsistent':True})
+                'stateMachineConsistent':True,
+                'historicalSourceOnly':bool(bundle['source'].get('historicalOnly'))})
             decorate_task_row(actor,task,bundle,completion,tasks[-1],stage=stage)
             tasks[-1]['dateFacts'] = task_date_facts(task, bundle['start'], completion=completion)
         except (PlanningBusinessError,ArrangementError) as error:
@@ -715,7 +754,7 @@ def read_operation_completion_directory(*,user,work_order_id=None):
         'work_order__production_plan','source_operation__effective_step','source_operation__work_center__workshop',
         'workshop','work_center','workload_uom')
     if work_order_id is not None:records=records.filter(work_order_id=work_order_id)
-    from .operation_completion_v3_authority import reviewer_can_read,validated_bundle,completion_read_stage
+    from .operation_completion_v3_authority import reviewer_can_read,completion_read_stage
     from .operation_completion_shared_lifecycle import task_shared_workflow_lifecycle
     from .operation_completion_generation_models import OperationCompletionGeneration
     tasks=[];authorized=[]
@@ -729,7 +768,7 @@ def read_operation_completion_directory(*,user,work_order_id=None):
     from .mes_evidence_graph import prepare_tasks
     prepare_tasks(authorized)
     for task in authorized:
-        bundle=validated_bundle(task,actor);stage=None
+        bundle=_read_bundle(task,actor);stage=None
         if task.execution_mode=='QUANTIFIED':
             stage=completion_read_stage(task,actor,bundle);completion=stage.current
         else:completion=_history(task,bundle)

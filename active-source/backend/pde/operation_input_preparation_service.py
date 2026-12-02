@@ -803,6 +803,10 @@ def _verify(row, scope):
     _basis(row.business_basis, scope)
     _selection(scope, row.draft_selection, row.producer_rule_id, row.manufacturing_mode_id,
         row.work_center_id, row.standard_capacity_id)
+    return _verify_persisted_history(row, scope, raw)
+
+
+def _verify_persisted_history(row, scope, raw):
     creation = row.creation_write_request
     identity = creation.source_identity
     if (creation.status != 'COMMITTED' or creation.entity_type != ENTITY or creation.action_code != ACTION

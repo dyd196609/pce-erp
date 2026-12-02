@@ -18,7 +18,7 @@ def failure(group, error):
                  recordCount=None, todos=[], records=[], metrics=[])
 
 
-def role_groups(actor, summary, own, review, can_review, warehouse):
+def role_groups(actor, summary, own, review, can_review, warehouse, source_failures, archived_completions):
     from .mes_execution_entry import read_entry
     from .finished_goods_service import read_finished_goods
     from .workshop_task_service import read_workshop_tasks
@@ -47,7 +47,8 @@ def role_groups(actor, summary, own, review, can_review, warehouse):
 
     if own or review:
         try:
-            entry = read_entry(actor, directory=True)
+            entry = read_entry(actor, directory=True, own_source_failures=source_failures,
+                own_archived_completions=archived_completions)
             for key, target, ids, url_key in [('production', production, set(own), 'reportUrl'),
                                               ('reviewer', reviewer, set(review), 'reviewUrl')]:
                 target['records'] = [dict(id=str(r['id']), no=r['no'], statusLabel=r['statusLabel'],
@@ -117,6 +118,17 @@ def role_groups(actor, summary, own, review, can_review, warehouse):
             receiving['message'] = '当前成品服务未提供独立差异待办合同；差异数量未知，原追溯与办理条件保留。'
             receiving['partial'] = True
         except READ_ERRORS as error: failure(receiving, error)
+    for target in (production, reviewer):
+        failed = sum((failure.get('kind') == 'review') == (target is reviewer)
+            for failure in source_failures.values())
+        if failed:
+            target.update(loadStatus='service_unavailable', partial=True, total=None,
+                message=f"已核验 {len(target['todos'])} 项待办，另有 {failed} 项任务来源待核。完整待办数未知。",
+                metrics=[{'label': '已核验待办', 'value': len(target['todos']), 'unit': '项'},
+                    {'label': '来源待核', 'value': failed, 'unit': '项'}])
+            target['taskReadFailureCount'] = failed
+            if target['recordCount'] is None:
+                target['recordCount'] = len(target['records'])
     for g in groups:
         g.setdefault('relatedTodos', [])
         for row in g['todos'] + g['records'] + g['relatedTodos']:
@@ -128,5 +140,6 @@ def role_groups(actor, summary, own, review, can_review, warehouse):
                 field: 'PROVIDED' if row[field] is not None else 'NOT_PROVIDED'
                 for field in ('workOrderNo', 'workOrderName', 'operationName', 'productName')
             }
-        g['countBasis'] = '服务端完整授权结果去重计数；未按前端分页、数量余额或显示文案推断资格。'
+        g['countBasis'] = ('仅显示服务端已核验的记录及待办。' if g.get('taskReadFailureCount')
+            else '服务端完整授权结果去重计数；未按前端分页、数量余额或显示文案推断资格。')
     return groups

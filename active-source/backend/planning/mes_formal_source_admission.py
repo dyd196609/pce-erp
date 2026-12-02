@@ -52,10 +52,12 @@ def current_version(task, actor):
 
 
 @routing_read_phase("taskSource")
-def source(task, actor):
+def source(task, actor, *, historical_start=None):
     try:
-        return _source(task,actor)
-    except (ObjectDoesNotExist,ValidationError,KeyError,TypeError,AttributeError,ValueError) as error:
+        return _source(task,actor,historical_start=historical_start)
+    except (ObjectDoesNotExist,ValidationError,KeyError,TypeError,AttributeError,ValueError):
+        if historical_start is not None:
+            fail('MES_HISTORICAL_SOURCE_UNPROVEN','旧任务的冻结关系、原始凭证或版本结构不完整。')
         fail('MES_FORMAL_SOURCE_UNPROVEN','正式来源关系或版本事实不完整，未授予执行资格。')
 
 
@@ -67,7 +69,7 @@ def _verify_source_schedule(schedule):
     return schedules._verify_schedule(schedule)
 
 
-def _source(task, actor):
+def _source(task, actor, *, historical_start=None):
     if actor.company_id!=task.company_id:fail('MES_FORMAL_COMPANY_DENIED','任务不属于当前公司。',403)
     order=task.work_order;op=task.source_operation
     from pde.capacity_evidence_read_scope import evidence_cache, read_scope_plan
@@ -115,6 +117,9 @@ def _source(task, actor):
         and order.status=='released' and task.status=='dispatched' and task.work_order_version==order.version
         and op.work_order_id==order.pk):
         fail('MES_FORMAL_LINEAGE_INVALID','正式订单、需求、计划、排程和工单来源不完整或已失效。')
+    if historical_start is not None:
+        from .operation_historical_source import read
+        return read(task, historical_start)
     # New exact resource, allocation and nonquantity contracts retain their
     # complete native verifier. The historical quantified shape stays exact.
     legacy_keys={'companyId','workOrderId','workOrderNo','workOrderVersion','workOrderSnapshotHash',

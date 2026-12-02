@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "d11454d22a792b7858ed915d4875f297db63de921813df500dc92d678df0cbc0",
+  "runtimeManifestSHA256": "25143733ed897b1117cdf5e2cc62cdf9690ba388c69a0da6ddce03f405e641cc",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -3139,8 +3139,8 @@
       },
       {
         "path": "backend/pde/operation_input_preparation_service.py",
-        "sha256": "55941a50e497277343987e8a59dc93bf4cd6db8e66fd1c17a5ef9c60f064b2b6",
-        "bytes": 85814,
+        "sha256": "cab41e7da4d71dfe29058b19fcc5e5ba6e94b58868fcf75378e6faaf6dd736c5",
+        "bytes": 85918,
         "untracked": false
       },
       {
@@ -4441,20 +4441,20 @@
       },
       {
         "path": "backend/planning/enterprise_home_projection.py",
-        "sha256": "898ff0d3e9be5c655fa7e05c30ec67e4c58f27b9648b52db07446b3933889e5a",
-        "bytes": 9650,
+        "sha256": "e7b432b7d39ccde1ec9b60844ae55fd25a224e58cbdda84aa3c8190d3ed1bbc6",
+        "bytes": 10651,
         "untracked": false
       },
       {
         "path": "backend/planning/enterprise_work_summary.py",
-        "sha256": "46a37ef80738c2e9d3c2e49a3ce9b2b838ae25a378cc5881599f3b9091934b6f",
-        "bytes": 13706,
+        "sha256": "e62afb0f6617e6d094ba94ed25d9b2f60024cba0a6c578d0e4ea39a14ba4c589",
+        "bytes": 14639,
         "untracked": false
       },
       {
         "path": "backend/planning/enterprise_work_summary_views.py",
-        "sha256": "353e315d02a3ba6b79e487c5e73f4fcb53d0fd6b6ff258ce64ef64c4284addd4",
-        "bytes": 2012,
+        "sha256": "bee4fc3f35c01b01d7e7c5fe83d9fec3d6c681e8f8c8fd4dbc1350c5f1084e6e",
+        "bytes": 2049,
         "untracked": false
       },
       {
@@ -4561,8 +4561,8 @@
       },
       {
         "path": "backend/planning/mes_execution_entry.py",
-        "sha256": "f8dcaa18e1139a192614fc20b1360d71d8533378a4bf1c8dc0127a549ccd64f4",
-        "bytes": 14262,
+        "sha256": "e07d0cd917cf6549649ebdb9ea0cdf4562b93da122a86849834a0a41a948a89b",
+        "bytes": 14691,
         "untracked": false
       },
       {
@@ -4579,8 +4579,8 @@
       },
       {
         "path": "backend/planning/mes_formal_source_admission.py",
-        "sha256": "f88b935f106d0bd595c007858e1b9ce252f740c1077abe2f2cffd8fa83f4aa3b",
-        "bytes": 9643,
+        "sha256": "7140d92482e037e98f681264b58b0716207dc8b5905262f942423bdffd6c21c0",
+        "bytes": 10016,
         "untracked": false
       },
       {
@@ -4597,8 +4597,8 @@
       },
       {
         "path": "backend/planning/mes_native_navigation.py",
-        "sha256": "fdc03309ee06e465bb85e68e8a8bcca2a5c431b926cb590744985afc0d39029d",
-        "bytes": 3894,
+        "sha256": "450975ade06002c3ef8a1a97b0f61ee9ea02d477adbdb86e46017bc242c99c7a",
+        "bytes": 4924,
         "untracked": false
       },
       {
@@ -4795,8 +4795,8 @@
       },
       {
         "path": "backend/planning/operation_completion_service.py",
-        "sha256": "1e3798fcc778760e5427a02e2d85020a051f4d43e99e3ae900687d6f132b8c30",
-        "bytes": 63366,
+        "sha256": "7bee281375145988c3f530bc869601010dbfaae2e062a835995990cd4447d22c",
+        "bytes": 65493,
         "untracked": false
       },
       {
@@ -4941,6 +4941,12 @@
         "path": "backend/planning/operation_handover_views.py",
         "sha256": "bad58f104130345d50bf983e38689bc563db69ac82301db610a4d994747ece71",
         "bytes": 8336,
+        "untracked": false
+      },
+      {
+        "path": "backend/planning/operation_historical_source.py",
+        "sha256": "4bf862e6c41d1016b429a6e0adc1498318d34503ce7499489ad4cf6436430de5",
+        "bytes": 10993,
         "untracked": false
       },
       {
@@ -7789,14 +7795,14 @@
       },
       {
         "path": "backend/system/urls.py",
-        "sha256": "fdbb7d4f2659635ee2fd9f59596ccc302bf9d1e198ed740664b36f16a1f7e879",
-        "bytes": 2977,
+        "sha256": "5997caaa5b2bd6e01414ea4595386a293ec7346aab77581d77399a4e0d39cfbc",
+        "bytes": 3098,
         "untracked": false
       },
       {
         "path": "backend/system/views.py",
-        "sha256": "5301e4dd417968273cd48f26fa5c63f1b6da1eec2fc755e8ee8e9ad6c47dcbe3",
-        "bytes": 19289,
+        "sha256": "dd9d8a7a04ca33981da0eb0e938005e1642c94533fa6e4fe3b94fbc29d5781d8",
+        "bytes": 21597,
         "untracked": false
       },
       {
@@ -12613,8 +12619,8 @@
       },
       {
         "path": "frontend/src/App.vue",
-        "sha256": "f2f13ca291e17a16fec881092c319f879387239ad6ceea2bb54dadc4048f9a51",
-        "bytes": 5044,
+        "sha256": "07615f8585783bc4b1ed981c07da56c8660cb1ea1833cfb9917b4e5f5b98e679",
+        "bytes": 5316,
         "untracked": false
       },
       {
@@ -12643,8 +12649,8 @@
       },
       {
         "path": "frontend/src/api/auth.js",
-        "sha256": "7d1861b8553c259a49ae8dfa3e0efdd1ec537b67aef4841064dc5cd23a3af8d5",
-        "bytes": 1496,
+        "sha256": "df72da277946a10e4c324ec688612d09dd5c9de569119779250746b74f8f08ea",
+        "bytes": 1884,
         "untracked": false
       },
       {
@@ -17791,8 +17797,8 @@
       },
       {
         "path": "frontend/src/meta/pages/AccountShortcutsPage.vue",
-        "sha256": "9d55e10bb14260bb92a69192b682cbe317cb650f83afc2f0d0469939d7046f4c",
-        "bytes": 8161,
+        "sha256": "5c182348c61c745e3449c8786e74368e333b269927e8b175ab63504d06c46b13",
+        "bytes": 9315,
         "untracked": false
       },
       {
@@ -17971,8 +17977,8 @@
       },
       {
         "path": "frontend/src/meta/pages/EnterpriseHomePage.vue",
-        "sha256": "004bc11c46243e7c1b03b5122871a1ee425974764e8c140649b98305379f597b",
-        "bytes": 20696,
+        "sha256": "930ff43b621a983e48d2b5231c2a92ed1238b7db88cf931c84023cd32a3405e9",
+        "bytes": 20916,
         "untracked": false
       },
       {
@@ -20257,8 +20263,8 @@
       },
       {
         "path": "frontend/src/meta/runtime/accountShortcuts.js",
-        "sha256": "ccfcbf5cc0f43f08ecc9fabeb22318371f0653d5f261fcc118420d9055999816",
-        "bytes": 3267,
+        "sha256": "fedcf4e058142155e1eae93ffd5bba20fef1f57c1407a00eb9a3b0d51cd26b11",
+        "bytes": 6683,
         "untracked": false
       },
       {
@@ -22447,8 +22453,8 @@
       },
       {
         "path": "frontend/src/views/Login.vue",
-        "sha256": "fe65db571f07265e7ee32fe18640c3da7ae03da56995e2ad64bd6ebdc81d3e12",
-        "bytes": 17034,
+        "sha256": "c061657b2e9ef636e199c797e14b6fa51106ff5d4e514401ac5cbb7444c410eb",
+        "bytes": 18295,
         "untracked": false
       },
       {

@@ -17,14 +17,21 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { applyPageDocumentTitle, resolveCurrentIdentity } from './meta/runtime/pageTitleManager.js'
 import AccountShortcutsEntry from './meta/components/AccountShortcutsEntry.vue'
+import { rememberAuthenticatedShortcut } from './meta/runtime/accountShortcuts.js'
 
 const route = useRoute()
 const accountLabel = ref('正在确认账户')
 const accountShortLabel = ref('正在确认账户')
 let accountTimer
+let recordedBookmark = null
 
 function syncAccount() {
   const identity = resolveCurrentIdentity()
+  const bookmark = identity?.userId && identity?.companyId ? JSON.stringify(identity) : null
+  if (bookmark && bookmark !== recordedBookmark) {
+    try { rememberAuthenticatedShortcut(identity) } catch { /* account identity remains tab-local */ }
+  }
+  recordedBookmark = bookmark
   accountShortLabel.value = identity?.realName || identity?.username || '未登录'
   const label = identity
     ? `当前账户 ${identity.realName ? `${identity.realName}（${identity.username}）` : identity.username}`

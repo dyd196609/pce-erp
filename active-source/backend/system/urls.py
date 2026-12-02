@@ -19,6 +19,7 @@ from .authorization_views import (
 urlpatterns = [
     path("auth/login/", views.LoginView.as_view(), name="api_login"),
     path("auth/logout/", views.api_logout, name="api_logout"),
+    path("auth/account-shortcuts/verify/", views.VerifyLegacyAccountShortcutsView.as_view(), name="verify-legacy-account-shortcuts"),
     path("auth/tab-handoff/issue/", views.TabAuthenticationHandoffIssueView.as_view(), name="tab-auth-handoff-issue"),
     path("auth/tab-handoff/exchange/", views.TabAuthenticationHandoffExchangeView.as_view(), name="tab-auth-handoff-exchange"),
     path("departments/", views.department_list, name="department-list"),

@@ -25,7 +25,8 @@
 
       <section aria-label="常用账户快捷入口">
         <h2>常用账户</h2>
-        <p>这里只记住账号名称。账户身份与可用权限在登录时核验。</p>
+        <p>显示本浏览器在当前公司的账户书签。</p>
+        <el-button v-if="profile" link type="primary" @click="openLogin()">查看原本地书签或手工登录</el-button>
         <div class="account-grid">
           <article v-for="account in accounts" :key="account.username" class="account-card">
             <strong>{{ account.label }}</strong>
@@ -55,18 +56,27 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PceFormPageShell from '../components/PceFormPageShell.vue'
 import { accessControlApi } from '../../api/accessControl.js'
+import { resolveLegacyAccountShortcuts } from '../../api/auth.js'
 import { getTabAuthToken } from '../runtime/tabAuthenticationContext.js'
-import { ACCOUNT_SHORTCUT_PAGE, accountLoginLocation, openCurrentAccountTab, openUnauthenticatedAccountTab, readAccountShortcuts, rememberAccountShortcut } from '../runtime/accountShortcuts.js'
+import {
+  ACCOUNT_SHORTCUT_PAGE, accountLoginLocation, isAccountShortcutStorageEvent, openCurrentAccountTab,
+  openUnauthenticatedAccountTab, readAccountShortcuts, readLegacyAccountShortcuts,
+  rememberAccountShortcut, rememberAuthenticatedShortcut,
+} from '../runtime/accountShortcuts.js'
+import { resolveCurrentIdentity } from '../runtime/pageTitleManager.js'
 
 const router = useRouter()
-const accounts = ref(readAccountShortcuts())
+const accounts = ref([])
 const newAccount = reactive({ username: '', label: '' })
 const profile = ref(null), loading = ref(false), opening = ref(false), notice = ref('')
 let readSequence = 0
+function loadBookmarks() {
+  accounts.value = readAccountShortcuts(undefined, profile.value?.organization?.id ?? resolveCurrentIdentity()?.companyId)
+}
 async function refresh() {
   const sequence = ++readSequence
-  accounts.value = readAccountShortcuts()
   profile.value = null
+  loadBookmarks()
   notice.value = ''
   loading.value = false
   if (!getTabAuthToken()) return
@@ -76,14 +86,29 @@ async function refresh() {
     if (sequence !== readSequence) return
     if (!response.success || !response.data?.authenticated || !response.data?.identity?.username) throw new Error('登录状态未能核对，请重新登录或刷新重试。')
     profile.value = response.data
-    // Profile is server-verified; local bookmarks remain names only.
-    try { accounts.value = rememberAccountShortcut({ username: profile.value.identity.username, label: profile.value.identity.realName, identitySource: 'authenticated-profile' }) } catch { /* storage may be disabled */ }
+    try { rememberAuthenticatedShortcut(profile.value) } catch { /* storage may be disabled */ }
+    loadBookmarks()
+    const alreadyKnown = new Set(accounts.value.filter(account => account.userId).map(account => account.username))
+    const candidates = readLegacyAccountShortcuts().filter(row =>
+      row.identitySource === 'authenticated-profile' && !alreadyKnown.has(row.username))
+      .map(({ username, label }) => ({ username, label }))
+    if (candidates.length) {
+      try {
+        for (let index = 0; index < candidates.length; index += 100) {
+          const migrated = await resolveLegacyAccountShortcuts(candidates.slice(index, index + 100))
+          if (sequence !== readSequence) return
+          if (migrated.companyId !== profile.value.organization.id) continue
+          for (const user of migrated.accounts) rememberAuthenticatedShortcut(user)
+        }
+        loadBookmarks()
+      } catch { /* preserve legacy entries when migration is unavailable */ }
+    }
   } catch (error) {
     if (sequence === readSequence) notice.value = error.message || '登录状态读取失败，请刷新重试。'
   } finally { if (sequence === readSequence) loading.value = false }
 }
 function openLogin(account = {}) {
-  const result = openUnauthenticatedAccountTab(accountLoginLocation(account.username || ''), router)
+  const result = openUnauthenticatedAccountTab(accountLoginLocation(account), router)
   if (!result.opened) ElMessage.error(result.reason)
 }
 async function openWorkspace() {
@@ -97,7 +122,8 @@ async function openWorkspace() {
 }
 function addAccount() {
   try {
-    accounts.value = rememberAccountShortcut(newAccount)
+    rememberAccountShortcut({ ...newAccount, companyId: profile.value?.organization?.id })
+    loadBookmarks()
     newAccount.username = ''; newAccount.label = ''
     ElMessage.success('账户快捷入口已添加')
   } catch (error) { ElMessage.error(error.message || '快捷入口保存失败') }
@@ -108,7 +134,7 @@ async function copyDiagnostics() {
     ElMessage.success('诊断数据已复制')
   } catch { ElMessage.error('复制失败，请检查浏览器剪贴板权限。') }
 }
-function syncBookmarks(event) { if (!event.key || event.key === 'pce_account_shortcut_names_v1') accounts.value = readAccountShortcuts() }
+function syncBookmarks(event) { if (isAccountShortcutStorageEvent(event)) loadBookmarks() }
 onMounted(() => { refresh(); window.addEventListener('pce:authentication-changed', refresh); window.addEventListener('storage', syncBookmarks) })
 onBeforeUnmount(() => { readSequence += 1; window.removeEventListener('pce:authentication-changed', refresh); window.removeEventListener('storage', syncBookmarks) })
 </script>

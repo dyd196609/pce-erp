@@ -2,7 +2,9 @@
 from .workshop_task_models import ProductionWorkshopTask as Task
 
 
-def owned_tasks(actor):
+def owned_tasks(actor, *, source_failures=None, archived_completions=None):
+    from .services import PlanningBusinessError
+    from pde.order_routing_execution_service import ArrangementError
     from .test_assignee_entry import owned_tasks as test_owned
     from .mes_test_source_bridge import _source
     from .operation_start_service import _qualification
@@ -15,7 +17,22 @@ def owned_tasks(actor):
         # verifies current predecessor completion, state and source again.
         q=_qualification(actor,task,{'ready':True},{'ready':True},state='waiting')
         if q['ready']:
-            _source(task,actor)
+            try:
+                _source(task,actor)
+            except PlanningBusinessError as error:
+                if source_failures is None or error.code != 'MES_FORMAL_NATIVE_SOURCE_UNPROVEN':
+                    raise
+                from .operation_completion_service import _read_bundle
+                try:
+                    bundle = _read_bundle(task, actor)
+                except (PlanningBusinessError, ArrangementError) as history_error:
+                    source_failures[task.pk] = {'taskId': task.pk, 'taskNo': task.no,
+                        'workOrderNo': task.work_order.no, 'errorCode': history_error.code,
+                        'errorMessage': history_error.message}
+                    continue
+                if not bundle['source'].get('historicalOnly'):
+                    raise
+                archived_completions[task.pk] = bundle['archivedCompletion']
             result.append(task)
     return actor,result
 
