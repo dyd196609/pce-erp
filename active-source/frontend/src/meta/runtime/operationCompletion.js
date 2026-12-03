@@ -1,4 +1,5 @@
 import { readPceFactLoadEnvelope, factLoadFailureFromError } from './pceFactLoadContract.js'
+import { COMPLETION_DIRECTORY_API, validateOperationCompletionDirectory } from './operationCompletionDirectory.js'
 import { OPERATION_COMPLETION_PAGE } from './operationCompletionContract.js'
 import { resolvePceOperationCompletionAction } from './pceBusinessActionRegistry.js'
 import { readOperationExecutionMode, validateExecutionConfirmation } from './operationExecutionMode.js'
@@ -213,14 +214,16 @@ export function createOperationCompletionController({ state, api, owner, company
       if (identity !== owner() && epoch === generation) invalidate()
       return request === sequence && epoch === generation && identity === owner() && taskId === state.taskId
     }
+    const directoryRead = !taskId && !pending && typeof api.readDirectory === 'function'
     const previous = state.factLoadFacts
     if (state.facts) state.lastDisplayFacts = state.facts
     Object.assign(state, { facts: null, factLoadFacts: null, serverSurface: null, error: '', readState: 'loading',
       message: pending ? '结果待核实，请仅重新读取完工事实，不重复提交或审核。' : '' })
     try {
-      const response = await api.read(taskId ? { taskId: Number(taskId) } : {})
+      const response = directoryRead ? await api.readDirectory() : await api.read(taskId ? { taskId: Number(taskId) } : {})
       if (!current()) return false
-      Object.assign(state, validateOperationCompletionResponse(response, { companyId: Number(companyId()),
+      const validate = directoryRead ? validateOperationCompletionDirectory : validateOperationCompletionResponse
+      Object.assign(state, validate(response, { companyId: Number(companyId()),
         userId: Number(userId?.()), taskId: taskId ? Number(taskId) : null }), { readState: 'loaded' })
       factOwner = identity; state.lastDisplayFacts = null
       if (state.facts?.selectedTask?.completionV3) v3.adopt()
@@ -243,7 +246,7 @@ export function createOperationCompletionController({ state, api, owner, company
     } catch (error) {
       if (!current()) return false
       state.facts = null; state.serverSurface = null; state.readState = 'read_failed'
-      state.factLoadFacts = factLoadFailureFromError(error, OPERATION_COMPLETION_PAGE.apiUrl, previous)
+      state.factLoadFacts = factLoadFailureFromError(error, directoryRead ? COMPLETION_DIRECTORY_API : OPERATION_COMPLETION_PAGE.apiUrl, previous)
       state.error = `完工事实读取失败，当前数量、责任、审核及操作结果未知。${error?.message || ''}`
       if (pending) state.writeState = 'readback_pending'
       return false

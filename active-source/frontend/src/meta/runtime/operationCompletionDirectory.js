@@ -19,7 +19,16 @@ export function validateOperationCompletionDirectory(response, expected = {}) {
    && facts.companyId===actor.companyId && (!expected.userId || actor.userId===expected.userId)
    && (!expected.companyId || actor.companyId===expected.companyId), '目录账号或公司身份不一致。')
  requireFact(Array.isArray(facts.tasks) && data.resultCount===facts.tasks.length, '目录数量未完整核实。')
+ const failures=facts.taskReadFailures
+ requireFact(Array.isArray(failures) && facts.authorizedTaskCount===facts.tasks.length+failures.length
+   && facts.fullyVerified===(failures.length===0) && data.passed===facts.fullyVerified, '目录授权任务或失败数量不一致。')
  const ids=new Set()
+ for(const row of failures) {
+  requireFact(positive(row.taskId) && !ids.has(row.taskId) && row.factLoadStatus==='read_failed'
+   && text(row.errorCode) && text(row.errorMessage) && row.quantity===null && row.completionStatus===null
+   && row.writeEligibilityIncluded===false, '目录失败行的身份、状态或办理边界不一致。')
+  ids.add(row.taskId)
+ }
  for (const row of facts.tasks) {
   const view=row.viewQualification, progress=row.recordProgress, overall=row.overallCompletion
   requireFact(positive(row.taskId) && row.id===row.taskId && !ids.has(row.taskId) && positive(row.workOrderId)
@@ -49,7 +58,7 @@ export function validateOperationCompletionDirectory(response, expected = {}) {
     && row.referenceWorkload && typeof row.referenceWorkload==='object', '不可统计目录不得伪造数量。')
  }
  for(const key of ['apiFacts','pageFacts','diagnosticFacts','strictFacts','acceptanceFacts']) requireFact(
-   JSON.stringify(data[key]?.operationCompletionFacts)===JSON.stringify(facts) && data[key]?.resultCount===data.resultCount,
+   JSON.stringify(data[key]?.operationCompletionFacts)===JSON.stringify(facts) && data[key]?.resultCount===data.resultCount && data[key]?.passed===data.passed,
    '目录五表面事实不一致。')
  return {facts,factLoadFacts,serverSurface:data.strictFacts}
 }

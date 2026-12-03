@@ -166,19 +166,21 @@ def _header(row, *, directory=False):
             if leaf.data.get('receivedLegId')==row.pk and (leaf.status!='U' or same_workshop_receipt_proven(leaf)):
                 current_held=add(current_held,leaf.quantity)
     events = list(OperationCustodyEvent.objects.filter(handover=row).order_by('pk'))
+    from .operation_handover_core import record_proof_batch
+    # Directory rows verify all their events. Detail rows already verify task
+    # custody, but need the receipt's own verified transition for its reference.
+    proof_events = events if directory else [event for event in events if event.kind == 'RECEIVE']
+    event_proofs = record_proof_batch(proof_events) if proof_events else None
     if directory:
-        # List rows verify the leg and its own original events. The detailed
-        # custody/account projection is read only when its detail is opened.
         from .operation_handover_authority import event_payload
-        from .operation_handover_core import record_proof_batch
-        event_proofs = record_proof_batch(events)
-        for event in events:
-            verify_record(event, proof_batch=event_proofs)
+    for event in events:
+        event_history = (verify_record(event, proof_batch=event_proofs)
+                         if directory or event.kind == 'RECEIVE' else None)
+        if directory:
             payload = event_payload(event)
             if (event.company_id != row.company_id or event.task_id != source_task.pk
                     or event.source_snapshot != payload or event.event_hash != _hash(payload)):
                 fail('CUSTODY_EVENT_CHAIN_UNPROVEN', '交接事件与原单依据不一致。')
-    for event in events:
         historical_actor=event.qualification_snapshot.get('currentActorEvidence',{})
         if event.kind=='DISPATCH':
             sender=historical_actor
@@ -187,6 +189,7 @@ def _header(row, *, directory=False):
                 'quantity':event.quantity,'uomLabel':first.uom.name})
         if event.kind=='RECEIVE':
             receipts.append({'eventId':event.pk,'eventHash':event.event_hash,'occurredAt':event.occurred_at.isoformat(),
+                'auditReference':event_history['statusTransitionHistory'][0]['auditReference'],
                 'employeeId':historical_actor.get('employeeId'),'employeeName':historical_actor.get('employeeName'),
                 'username':historical_actor.get('username'),'rawQuantity':event.data.get('rawReceivedQuantity'),
                 'matchedQuantity':event.data.get('matchedQuantity'),'uomLabel':first.uom.name})

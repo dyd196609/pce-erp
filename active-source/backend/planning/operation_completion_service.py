@@ -757,7 +757,7 @@ def read_operation_completion_directory(*,user,work_order_id=None):
     from .operation_completion_v3_authority import reviewer_can_read,completion_read_stage
     from .operation_completion_shared_lifecycle import task_shared_workflow_lifecycle
     from .operation_completion_generation_models import OperationCompletionGeneration
-    tasks=[];authorized=[]
+    tasks=[];authorized=[];read_failures=[]
     for task in records.order_by('work_order_id','source_operation__sequence'):
         owned=bool(employee and starts._owned(actor,task,employee))
         review=_role(actor,APPROVE_ACTION,task)
@@ -765,45 +765,53 @@ def read_operation_completion_directory(*,user,work_order_id=None):
         has_projection=BusinessStateTransition.objects.filter(object_type=OBJECT,object_id=task.pk).exists() or has_generation
         if not owned and not ((review['ready'] or reviewer_can_read(actor,task)) and has_projection):continue
         authorized.append(task)
+    from pde.order_routing_execution_service import ArrangementError
     from .mes_evidence_graph import prepare_tasks
     prepare_tasks(authorized)
     for task in authorized:
-        bundle=_read_bundle(task,actor);stage=None
-        if task.execution_mode=='QUANTIFIED':
-            stage=completion_read_stage(task,actor,bundle);completion=stage.current
-        else:completion=_history(task,bundle)
-        # This remains a verifier of orphan/missing workflow, audit and closure
-        # facts. Its detail presentation is not returned as a directory fact.
-        task_shared_workflow_lifecycle(actor=actor,task=task,bundle=bundle,completion=completion,stage=stage)
-        quantity=bundle['quantity'] or {'workloadQuantity':task.workload_quantity,'reportedQuantity':None,'remainingQuantity':None,'quantityPrecision':None}
-        if task.execution_mode!='QUANTIFIED':
-            from .operation_execution_confirmation_service import quantity_facts
-            quantity=quantity_facts()
-        operation=task.source_snapshot['operation']
-        progress=_record_progress(task,completion,{'admissionMissingItems':[]})
-        status=completion['statusCode'] if completion else 'unrequested'
-        label=completion['statusLabel'] if completion else LABELS['unrequested']
-        row={'id':task.pk,'taskId':task.pk,'no':task.no,'usagePurpose':task.work_order.usage_purpose,'workOrderId':task.work_order_id,'workOrderNo':task.work_order.no,
-            'operationName':operation['operationName'],'frozenSequence':operation['sequence'],'workshopName':task.workshop.name,
-            'workCenterName':task.work_center.name if task.source_snapshot.get('executionResourceSelectionRef') else operation['workCenterName'],
-            **{key:quantity[key] for key in ('workloadQuantity','reportedQuantity','remainingQuantity','quantityPrecision')},
-            'workloadUomLabel':task.workload_uom.name if task.execution_mode=='QUANTIFIED' and task.workload_uom_id else None,
-            **{k:v for k,v in _mode_display(task,actor,bundle).items() if k not in ('executionConfirmation','executionConfirmationVersion')},
-            'version':task.version,'sourceSnapshotHash':task.source_snapshot_hash,'assignmentHash':task.assignment_hash,
-            'completionProjectionVersion':completion['projectionVersion'] if completion else 0,
-            'completionStatusCode':status,'completionStatusLabel':label,
-            'completionProven':bool(completion and status=='completed'),
-            'formalFactsComplete':bundle['snapshot'] is not None and (task.execution_mode=='QUANTIFIED' or bundle.get('executionConfirmation') is not None),
-            'recordProgress':{key:progress[key] for key in ('recordId','submitted','reviewed','submissionLabel','reviewLabel')},
-            'reviewerLabel':completion.get('reviewerLabel') if completion else None,
-            'overallCompletion':{'completionProven':bool(completion and status=='completed'),'statusCode':status,'statusLabel':label,'source':'verified_completion_projection'},
-            'viewQualification':{'allowed':True,'actorId':actor.pk,'companyId':actor.company_id,'taskId':task.pk,'scope':'NATIVE_COMPLETION_READER','writeEligibilityIncluded':False}}
-        if stage:stage.validate(task,actor,bundle)
-        tasks.append(row)
+        try:
+            bundle=_read_bundle(task,actor);stage=None
+            if task.execution_mode=='QUANTIFIED':
+                stage=completion_read_stage(task,actor,bundle);completion=stage.current
+            else:completion=bundle.get('archivedCompletion') or _history(task,bundle)
+            # This remains a verifier of orphan/missing workflow, audit and closure
+            # facts. Its detail presentation is not returned as a directory fact.
+            task_shared_workflow_lifecycle(actor=actor,task=task,bundle=bundle,completion=completion,stage=stage)
+            quantity=bundle['quantity'] or {'workloadQuantity':task.workload_quantity,'reportedQuantity':None,'remainingQuantity':None,'quantityPrecision':None}
+            if task.execution_mode!='QUANTIFIED':
+                from .operation_execution_confirmation_service import quantity_facts
+                quantity=quantity_facts()
+            operation=task.source_snapshot['operation']
+            progress=_record_progress(task,completion,{'admissionMissingItems':[]})
+            status=completion['statusCode'] if completion else 'unrequested'
+            label=completion['statusLabel'] if completion else LABELS['unrequested']
+            row={'id':task.pk,'taskId':task.pk,'no':task.no,'usagePurpose':task.work_order.usage_purpose,'workOrderId':task.work_order_id,'workOrderNo':task.work_order.no,
+                'operationName':operation['operationName'],'frozenSequence':operation['sequence'],'workshopName':task.workshop.name,
+                'workCenterName':task.work_center.name if task.source_snapshot.get('executionResourceSelectionRef') else operation['workCenterName'],
+                **{key:quantity[key] for key in ('workloadQuantity','reportedQuantity','remainingQuantity','quantityPrecision')},
+                'workloadUomLabel':task.workload_uom.name if task.execution_mode=='QUANTIFIED' and task.workload_uom_id else None,
+                **{k:v for k,v in _mode_display(task,actor,bundle).items() if k not in ('executionConfirmation','executionConfirmationVersion')},
+                'version':task.version,'sourceSnapshotHash':task.source_snapshot_hash,'assignmentHash':task.assignment_hash,
+                'completionProjectionVersion':completion['projectionVersion'] if completion else 0,
+                'completionStatusCode':status,'completionStatusLabel':label,
+                'completionProven':bool(completion and status=='completed'),
+                'formalFactsComplete':bundle['snapshot'] is not None and (task.execution_mode=='QUANTIFIED' or bundle.get('executionConfirmation') is not None),
+                'recordProgress':{key:progress[key] for key in ('recordId','submitted','reviewed','submissionLabel','reviewLabel')},
+                'reviewerLabel':completion.get('reviewerLabel') if completion else None,
+                'overallCompletion':{'completionProven':bool(completion and status=='completed'),'statusCode':status,'statusLabel':label,'source':'verified_completion_projection'},
+                'viewQualification':{'allowed':True,'actorId':actor.pk,'companyId':actor.company_id,'taskId':task.pk,'scope':'NATIVE_COMPLETION_READER','writeEligibilityIncluded':False}}
+            if stage:stage.validate(task,actor,bundle)
+            tasks.append(row)
+        except (PlanningBusinessError, ArrangementError) as error:
+            read_failures.append({'taskId':task.pk,'taskNo':task.no,'workOrderNo':task.work_order.no,
+                'operationName':task.source_snapshot.get('operation',{}).get('operationName'),
+                'factLoadStatus':'read_failed','errorCode':error.code,'errorMessage':getattr(error,'message',str(error)),
+                'quantity':None,'completionStatus':None,'writeEligibilityIncluded':False})
     if work_order_id is not None and not tasks:_fail('OPERATION_COMPLETION_TASK_NOT_VISIBLE','所选测试工单不在当前本人或独审读取范围。',403)
     return {'contractVersion':DIRECTORY_CONTRACT,'moduleCode':MODULE,'businessProcessCode':BUSINESS_PROCESS,
         'factSource':'server','currentStateSource':'server','usagePurpose':'MIXED_AUTHORIZED' if any(x['usagePurpose']=='PRODUCTION_USE' for x in tasks) else 'TEST_BUSINESS',
         'purposeLabel':'本人授权任务含正式来源，逐单核验；独立环境不代表企业放行' if any(x['usagePurpose']=='PRODUCTION_USE' for x in tasks) else '隔离测试用途；测试代办与独立审核按真实账号留痕，不表示用户本人点击',
         'companyId':actor.company_id,'currentActorEvidence':evidence,'tasks':tasks,'selectedTask':None,
+        'taskReadFailures':read_failures,'authorizedTaskCount':len(authorized),'fullyVerified':not read_failures,
         'statusLabel':'已核实职责范围内工序目录；办理资格请查看任务完整详情',
         'writeEligibilityIncluded':False,'businessWriteCount':0,'auditWriteCount':0}

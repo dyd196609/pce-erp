@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "25143733ed897b1117cdf5e2cc62cdf9690ba388c69a0da6ddce03f405e641cc",
+  "runtimeManifestSHA256": "3c1f50f853786340fac995b040c976539488c2e01718a311808ab7388c3e8810",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -4795,8 +4795,8 @@
       },
       {
         "path": "backend/planning/operation_completion_service.py",
-        "sha256": "7bee281375145988c3f530bc869601010dbfaae2e062a835995990cd4447d22c",
-        "bytes": 65493,
+        "sha256": "e3d6bc28ef2305592c14939d8472530d72e770be2ff02816305aad3ef18c0eb4",
+        "bytes": 66355,
         "untracked": false
       },
       {
@@ -4903,8 +4903,8 @@
       },
       {
         "path": "backend/planning/operation_handover_facts.py",
-        "sha256": "f624882b03ea7714cd59f793ed796648eacb2aef32bf4ca66f3816c0dfd12b04",
-        "bytes": 68427,
+        "sha256": "7efe77a0510e6000e99a2faebf0513702a3bcd58a454f59b8772f25f4eac207b",
+        "bytes": 68733,
         "untracked": false
       },
       {
@@ -12757,8 +12757,8 @@
       },
       {
         "path": "frontend/src/api/operationCompletions.js",
-        "sha256": "556930412e561ef0a5788c17d467d90c8310c6a13fe01364048b5f41d0dd9765",
-        "bytes": 1195,
+        "sha256": "85d6f44c09a74b8e520cf5a77016f506cdfc9f01f06ced1d69bf198bca530d81",
+        "bytes": 1505,
         "untracked": false
       },
       {
@@ -14233,14 +14233,14 @@
       },
       {
         "path": "frontend/src/meta/components/OperationCompletionContent.vue",
-        "sha256": "b64395589c97c6ff7df93ef9b11d30adc4159c2b90c64999f9886755e6d29514",
-        "bytes": 46196,
+        "sha256": "b62273647fea6e65064a57b0bd16a023c9e82d1166300d04d535f9ceeb9a67f3",
+        "bytes": 46283,
         "untracked": false
       },
       {
         "path": "frontend/src/meta/components/OperationHandoverContent.vue",
-        "sha256": "1a2ad8168b755cd522e45fff2b5ffb1f6f0a763bc9e7aaf09aa366a6d19a91ab",
-        "bytes": 107406,
+        "sha256": "fbe5e1051e9f88761cce4ed2e9b7fb6a9e57decbf6519d718e18715b42b46507",
+        "bytes": 109363,
         "untracked": false
       },
       {
@@ -20713,8 +20713,8 @@
       },
       {
         "path": "frontend/src/meta/runtime/operationCompletion.js",
-        "sha256": "20570a9e19d6ec9bd3398171851d23e78103d82d018ee34462aec75e19bfa1d4",
-        "bytes": 24109,
+        "sha256": "f7208f78ab97d99637180d29770b58a9efc3df2ddcacafdddee9bd0e8ff53da7",
+        "bytes": 24490,
         "untracked": false
       },
       {
@@ -20725,8 +20725,8 @@
       },
       {
         "path": "frontend/src/meta/runtime/operationCompletionDirectory.js",
-        "sha256": "6225f70cf3dc8ee247af3930fa8bb88465bf015e6f4c185cf60a8f8ec13bb844",
-        "bytes": 4949,
+        "sha256": "c9fb217c6c0be177e07857f6c3092c9312f1ca018e503c18eb2e03dd21592a29",
+        "bytes": 5638,
         "untracked": false
       },
       {

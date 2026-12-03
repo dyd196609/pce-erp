@@ -237,7 +237,8 @@ const emit = defineEmits(['refresh-status']), route = useRoute(), router = useRo
 const state = reactive(createOperationCompletionState())
 const owner = () => JSON.stringify([getTabAuthEpoch(), readTabIdentity()?.userId, readTabIdentity()?.companyId, readTabIdentity()?.username])
 const {visibleReadMs,readCycle}=useMesReadTiming(()=>state.readState)
-const controller = createOperationCompletionController({ state, api: {...operationCompletionsApi,readRecovery:params=>operationCompletionsApi.read(params),read:params=>operationCompletionsApi.read({...params,...mesWorkOrderFilter(route)})}, owner,
+const controller = createOperationCompletionController({ state, api: {...operationCompletionsApi,readRecovery:params=>operationCompletionsApi.read(params),read:params=>operationCompletionsApi.read({...params,...mesWorkOrderFilter(route)}),
+  readDirectory:()=>operationCompletionsApi.readDirectory(mesWorkOrderFilter(route))}, owner,
   companyId: () => readTabIdentity()?.companyId, userId: () => readTabIdentity()?.userId })
 const displayFacts = computed(() => state.facts || state.lastDisplayFacts), selected = computed(() => displayFacts.value?.selectedTask)
 const sharedLifecycle = computed(() => selected.value?.sharedWorkflowLifecycle)

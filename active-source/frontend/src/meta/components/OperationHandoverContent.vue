@@ -28,11 +28,20 @@
         <PceBusinessStatus v-if="selectedHeader" :status-label="selectedHeader.receiptStateLabel || selectedHeader.statusLabel" />
       </div>
       <dl v-if="selectedHeader || selectedTask" class="facts object-facts">
-        <div><dt>来源任务／工序</dt><dd>{{ selectedHeader?.sourceTaskNo || selectedTask?.taskNo || sourceTaskOption?.taskNo || '本次服务未提供任务编号' }} · {{ selectedHeader?.sourceOperationName || selectedTask?.operationName || sourceTaskOption?.operationName || '本次服务未提供工序名称' }}</dd></div>
+        <div><dt>{{ selectedHeader ? '实际交出任务／工序' : '来源任务／工序' }}</dt><dd>{{ selectedHeader ? (selectedHeader.sourceTaskNo || '本次服务未提供任务编号') : (selectedTask?.taskNo || '本次服务未提供任务编号') }}<template v-if="selectedHeader?.taskId">（任务记录 {{ selectedHeader.taskId }}）</template> · {{ (selectedHeader ? selectedHeader.sourceOperationName : selectedTask?.operationName) || '本次服务未提供工序名称' }}</dd></div>
         <div><dt>{{ selectedHeader ? '历史工作中心去向（当时记录）' : '来源工作中心' }}</dt><dd>{{ selectedHeader?.sourceWorkCenterName || selectedTask?.workCenterName || '待选择' }} → {{ selectedHeader?.targetWorkCenterName || '尚未选择交接单' }}</dd></div>
-        <div v-if="selectedHeader?.workOrderNo || selectedTask?.workOrderNo || sourceTaskOption?.workOrderNo"><dt>原工单</dt><dd>{{ selectedHeader?.workOrderNo || selectedTask?.workOrderNo || sourceTaskOption?.workOrderNo }}</dd></div>
+        <div v-if="selectedHeader?.workOrderNo || selectedTask?.workOrderNo"><dt>原工单</dt><dd>{{ selectedHeader?.workOrderNo || selectedTask?.workOrderNo }}</dd></div>
         <div v-if="selectedHeader"><dt>去处及保管标识</dt><dd>{{ selectedHeader.destinationLabel || selectedHeader.destinationKindLabel }}{{ selectedHeader.destinationReference ? ' · '+selectedHeader.destinationReference : '' }}</dd></div>
       </dl>
+      <section v-if="incomingView && selectedHeader" aria-label="接收任务自身">
+        <h3>接收任务自身</h3>
+        <p v-if="receivingTask">{{ receivingTask.taskNo }}（任务记录 {{ receivingTask.taskId || receivingTask.id }}） · {{ receivingTask.operationName }}<template v-if="receivingTask.workCenterName"> · {{ receivingTask.workCenterName }}</template></p>
+        <p v-else>本次服务未提供接收任务。</p>
+        <ul v-if="state.facts && receivingTask && account?.blockingReasons?.length" class="warning">
+          <li v-for="item in account.blockingReasons" :key="item">{{ issueLabel(item) }}</li>
+        </ul>
+        <router-link v-if="formalReceiptLocation && !formLocked" :to="formalReceiptLocation">查看本单正式收讫详情</router-link>
+      </section>
       <dl v-if="selectedHeader" class="facts" data-handover-history-summary>
         <div><dt>本张历史交接（当时记录）</dt><dd>{{ selectedHeader.directionDisplay.historical.processLabel }}</dd></div>
         <div><dt>当前正式工艺</dt><dd data-current-process-direction>{{ selectedHeader.directionDisplay.current.processLabel }}</dd></div>
@@ -102,14 +111,14 @@
         <p>后台账号：{{ displayFacts.currentActorEvidence.username }}；正式员工：{{ displayFacts.currentActorEvidence.employeeName || '请核对正式关联' }}；公司：{{ displayFacts.currentActorEvidence.companyName || displayFacts.companyId }}</p>
         <p>{{ displayFacts.statusLabel }}</p>
         <dl v-if="selectedTask" class="facts"><div><dt>{{ state.facts ? '本次读取的正式任务' : '上次读取任务（当前待核实）' }}</dt><dd>{{ selectedTask.taskNo }} · {{ selectedTask.workOrderNo }} · {{ selectedTask.operationName }}</dd></div>
-          <div><dt>原生产来源工作中心／车间</dt><dd>{{ selectedTask.workCenterName }}／{{ selectedTask.workshopName }}</dd></div><div><dt>来源任务正式执行模式</dt><dd>{{ selectedTask.executionModeLabel }}</dd></div>
+          <div><dt>{{ incomingView ? '接收任务工作中心／车间' : '原生产来源工作中心／车间' }}</dt><dd>{{ selectedTask.workCenterName }}／{{ selectedTask.workshopName }}</dd></div><div><dt>{{ incomingView ? '接收任务正式执行模式' : '来源任务正式执行模式' }}</dt><dd>{{ selectedTask.executionModeLabel }}</dd></div>
           <div v-if="selectedTask.quantityApplicable === false"><dt>本节点实际产量</dt><dd data-handover-nonquantitative>不适用；不填写本节点产量。请按服务端续送根读取原定量批次及原单位。</dd></div>
           <div v-if="selectedTask.resourceSource?.selectionFact"><dt>正式资源选择引用</dt><dd>{{ selectedTask.resourceSource.selectionFact.statusLabel }}；{{ selectedTask.resourceSource.selectionFact.ref }}</dd></div>
           <div v-if="selectedTask.resourceSource?.preciseReceipt"><dt>逐工序精确接收证明</dt><dd>{{ selectedTask.resourceSource.preciseReceipt.statusLabel }}；{{ selectedTask.resourceSource.preciseReceipt.auditReference }}</dd></div>
         </dl>
         </details>
         <p v-if="state.facts?.qualification" data-handover-qualification>{{ state.facts.qualification.statusLabel }}</p>
-        <p v-if="qualificationIssues.length">当前资格受限，具体原因见下方办理限制。</p>
+        <p v-if="!incomingView && qualificationIssues.length">当前资格受限，具体原因见下方办理限制。</p>
       </template>
     </section>
     <section v-if="selectedHeader" v-show="detailView" ref="businessRecords" id="handover-existing-records" tabindex="-1" class="card business-records" aria-labelledby="handover-existing-records-heading">
@@ -121,8 +130,8 @@
         <h3>原交出记录</h3>
         <ul v-if="selectedHeader.historicalDispatches.length" class="history-entries"><li v-for="event in selectedHeader.historicalDispatches" :key="event.eventId"><strong>已实际交出</strong> · {{ event.employeeName || '本次未取得人员姓名' }} · {{ quantityText(event.quantity) }} {{ event.uomLabel }}<p>实际发生时间：{{ event.occurredAt }}</p></li></ul>
         <p v-else>本张交接记录已成功读取，尚无实际交出事件。</p>
-        <h3>原实收记录</h3>
-        <ul v-if="selectedHeader.historicalReceipts.length" class="history-entries"><li v-for="event in selectedHeader.historicalReceipts" :key="event.eventId"><strong>已登记本次实收</strong> · {{ event.employeeName || '本次未取得人员姓名' }} · 原始实收 {{ quantityText(event.rawQuantity) }} {{ event.uomLabel }}；本次匹配 {{ quantityText(event.matchedQuantity) }} {{ event.uomLabel }}<p>实际发生时间：{{ event.occurredAt }}</p></li></ul>
+        <h3>原实收凭证</h3>
+        <ul v-if="selectedHeader.historicalReceipts.length" class="history-entries"><li v-for="event in selectedHeader.historicalReceipts" :key="event.eventId"><strong>已登记本次实收</strong><template v-if="event.eventId"> · 实收事件 {{ event.eventId }}</template> · {{ event.employeeName || '本次未取得人员姓名' }} · 原始实收 {{ quantityText(event.rawQuantity) }} {{ event.uomLabel }}；本次匹配 {{ quantityText(event.matchedQuantity) }} {{ event.uomLabel }}<p>实际发生时间：{{ event.occurredAt }}</p><p v-if="event.auditReference">实收事件审计：{{ event.auditReference }}</p></li></ul>
         <p v-else>本张交接记录已成功读取，尚无实际接收事件。</p>
         <p>以上是本张交接的原始发生记录；当前在手为0不会清除历史实收。</p>
         <details><summary>查看状态变化与原原因</summary><p v-for="event in selectedHeader.statusTransitionHistory" :key="event.id">{{ event.timestampLabel || event.timestamp }}；{{ userMessage(event.reason) }}</p></details>
@@ -137,8 +146,9 @@
 
       <p>以上均为原服务事实；本腿当前未收范围包含在途及待核，不等于可再次交出。完整账户口径见下方追溯。</p>
     </section>
-    <section v-if="displayFacts" v-show="detailView" class="card" aria-label="本人正式交接操作">
+    <section v-if="displayFacts && (!incomingView || locked)" v-show="detailView" class="card" aria-label="本人正式交接操作">
       <p v-if="historicalReceived">本单已收齐。请优先查看上方已有记录，原交出和接收不需要重办。<button class="secondary-button" @click="showBusinessRecords">查看已有记录</button></p>
+      <p v-if="historicalReceived && state.facts?.availableActions?.receive?.enabled === false">{{ state.facts.availableActions.receive.displayName }}不可办理。{{ userMessage(state.facts.availableActions.receive.disabledReason) }}</p>
       <details :open="!historicalReceived || (!!form.key && assessment.enabled)"><summary>{{ historicalReceived ? '其他操作及办理条件（按需查看）' : '本人可用操作及条件' }}</summary>
       <h2>{{ historicalReceived ? '其他操作与条件' : '当前办理' }}</h2><p>{{ historicalReceived ? '本张历史单已收齐，不再交出或接收。仅在确有其他业务需要且服务允许时，由本人明确选择相应动作。' : '请本人核对职责、对象及当前服务资格；交出和接收分别办理。' }}</p>
       <MesActionRestrictions v-if="state.facts" :groups="restrictionGroups" /><div class="action-overview" v-if="state.facts"><article v-for="key in ['prepare','dispatch','receive','cancel'].filter(key => displayFacts.availableActions?.[key])" :key="key"><h3>{{ key === 'receive' ? '接收方' : '交出方' }} · {{ displayFacts.availableActions[key].displayName }}</h3><p :class="{warning: !displayFacts.availableActions[key].enabled}">{{ !displayFacts.availableActions[key].enabled ? '当前不可办理，具体原因见本区办理限制。' : '本次服务允许准备此动作；仍须核对原字段与提交校验。' }}</p><button type="button" :disabled="formLocked" @click="displayFacts.availableActions[key].enabled ? initializeForm(key) : showActionCondition(key)">{{ displayFacts.availableActions[key].enabled ? '准备办理' : '查看办理条件' }}</button></article></div>
@@ -255,7 +265,7 @@
       <template v-else><section v-for="group in metricGroups" :key="group.title"><h3>{{ group.title }}</h3><div class="metrics"><div v-for="metric in metrics.filter(row => group.fields.includes(row.field))" :key="metric.field" :data-quantity-field="metric.field"><strong>{{ metric.label }}</strong><p>{{ quantityText(account[metric.field]) }}</p><small>{{ metric.explanation }}</small></div></div></section></template>
       <p v-if="account.logisticsMetricBasisLabel" data-logistics-metric-basis>{{ account.logisticsMetricBasisLabel }}</p>
       <p>H、F是在手份额的互斥子集，不另加到有效产出。已报待确认量不表示确定未生产；差额待核不自动回源或损失。可交余额由服务端返回，页面不重新计算。</p>
-      <ul v-if="state.facts && account.blockingReasons?.length" class="warning"><li v-for="(item,index) in account.blockingReasons" :key="index">{{ issueLabel(item) }}</li></ul>
+      <ul v-if="!incomingView && state.facts && account.blockingReasons?.length" class="warning"><li v-for="(item,index) in account.blockingReasons" :key="index">{{ issueLabel(item) }}</li></ul>
     </section>
     <section v-if="displayFacts?.selectedOutput" class="card" aria-label="本批产出正式证明">
       <h2>{{ state.facts ? (locked ? '当前只读产出（尚不能核实本次提交）' : '本批产出正式证明') : '上次读取产出（当前待核实）' }}</h2>
@@ -278,7 +288,7 @@
       <p>实际接收人：{{ selectedHeader.receiverEmployeeName || (selectedHeader.receiverEmployeeId ? `正式员工记录 ${selectedHeader.receiverEmployeeId}` : '本次未取得接收人记录') }}；最近实际收讫时间：{{ selectedHeader.lastReceivedAt || '本次未取得收讫发生时间' }}；业务时区：{{ selectedHeader.businessTimezone }}</p>
       <details v-if="selectedHeader.receiptCorrectionReferences?.length" data-receipt-corrections><summary>原实收关联更正证明（原申报历史保留）</summary><p v-for="row in selectedHeader.receiptCorrectionReferences" :key="row.eventId">正式保管事件 {{ row.eventId }}；关联异常 {{ row.exceptionId }}；范围量 {{ row.quantity }}；实际时间 {{ row.occurredAt }}；事件Hash：{{ row.eventHash }}</p></details>
       <div v-if="selectedHeader.targetPlanSummary" data-target-own-plan><h3>目标工序自身正式计划</h3><p>{{ selectedHeader.targetPlanSummary.statusLabel }}；{{ selectedHeader.targetPlanSummary.executionModeLabel }}</p><p v-if="selectedHeader.targetPlanSummary.quantityApplicable === true">目标计划量：{{ selectedHeader.targetPlanSummary.quantity }} {{ selectedHeader.targetPlanSummary.uom?.name }}；该值与本物流段来源数量及来源单位分别列示，不作隐式换算。</p><p v-else-if="selectedHeader.targetPlanSummary.quantityApplicable === false">目标本节点不单独统计产量，不能用工程参考量充作交接数量。原定量来源批次及单位继续沿用。</p><p v-if="selectedHeader.targetPlanSummary.quantityApplicable === false && selectedHeader.targetPlanSummary.referenceWorkload">目标工程参考（不作交接或实际产量）：{{ selectedHeader.targetPlanSummary.referenceWorkload.quantity ?? '无工程参考量' }} {{ selectedHeader.targetPlanSummary.referenceWorkload.uomLabel || '' }}；{{ selectedHeader.targetPlanSummary.referenceWorkload.statusLabel }}</p><p>目标原来源证明：{{ selectedHeader.targetPlanSummary.sourceHash }}</p></div>
-      <details><summary>状态与审计历史（{{ selectedHeader.statusTransitionCount }}）</summary><p v-for="event in selectedHeader.statusTransitionHistory" :key="event.id"><span v-if="event.actionLabel">{{ event.actionLabel }}；</span><span v-if="event.sourceStateLabel && event.targetStateLabel">{{ event.sourceStateLabel }} → {{ event.targetStateLabel }}；</span>{{ event.timestampLabel || event.timestamp }}；{{ event.reason }}；{{ event.auditReference }}</p></details>
+      <details><summary>状态与审计历史（{{ selectedHeader.statusTransitionCount }}）</summary><p>本区为交接单头状态审计。</p><p v-for="event in selectedHeader.statusTransitionHistory" :key="event.id"><span v-if="event.actionLabel">{{ event.actionLabel }}；</span><span v-if="event.sourceStateLabel && event.targetStateLabel">{{ event.sourceStateLabel }} → {{ event.targetStateLabel }}；</span>{{ event.timestampLabel || event.timestamp }}；{{ event.reason }}；{{ event.auditReference }}</p></details>
     </section>
     <section v-if="displayFacts?.rangeReleases?.length" class="card" aria-label="来源范围用途正式证明">
       <h2>{{ state.facts ? (locked ? '当前只读范围用途（尚不能核实本次提交）' : '来源范围用途正式证明') : '上次读取范围用途（当前待核实）' }}</h2>
@@ -469,7 +479,22 @@ async function lookupNumber() {
   await router.push({query:{...route.query, screen:undefined, view:undefined, handoverId:undefined,
     businessNo:value, direction:params.direction}, state:detailNavigationState()})
 }
-const sourceTaskOption = computed(() => displayFacts.value?.taskOptions?.find(row => Number(row.taskId || row.id) === Number(selectedHeader.value?.taskId)))
+const incomingView = computed(() => route.query.direction === 'incoming')
+const receivingTask = computed(() => incomingView.value ? displayFacts.value?.selectedTask : null)
+const formalReceiptLocation = computed(() => {
+  const facts = state.facts
+  const row = facts?.selectedHandover
+  if (!incomingView.value || facts?.readDirection !== 'incoming' || !row?.id || !row.taskId) return null
+  return {
+    path: route.path,
+    query: {
+      direction: 'outgoing',
+      handoverId: String(row.id),
+      taskId: String(row.taskId),
+    },
+    state: detailNavigationState(),
+  }
+})
 const currentLegMetrics = computed(() => legMetrics.filter(row => ['sentQuantity','rawDeclaredReceiveQuantity','correctedMatchedReceiveQuantity','currentTargetHeldQuantity','receiptDifferenceQuantity','inTransitQuantity','shortQuantity'].includes(row.field)))
 const currentAccountMetrics = computed(() => metrics.filter(row => ['availableSource','availableStorage','availableDestination','H'].includes(row.field)))
 const feedbackLabel = computed(() => state.writeState === 'verified' ? '提交成功 · 原动作已独立回查核实' : locked.value ? '提交后结果待确认／原动作核查受阻' : state.readState === 'read_failed' ? (Number(state.factLoadFacts?.httpStatus) === 403 ? '读取权限被拒绝' : '读取失败 · 当前事实未知') : state.writeState.startsWith('rejected') ? '提交被明确拒绝 · 请核对以下原服务原因' : form.key && assessment.value.enabled && formProblem.value ? '字段尚未校验通过 · '+formProblem.value : state.writeState === 'writing' ? '正在提交本次原动作' : '')
