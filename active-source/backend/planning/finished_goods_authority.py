@@ -24,9 +24,17 @@ def order_for(actor,order_id):
         require_formal_work_order(order);_verify(order)
     return order
 
-def task_graph(order):
-    tasks=list(Task.objects.filter(work_order=order,company_id=order.company_id).select_related('work_order__source_schedule',
-        'source_operation__effective_step','work_center','workshop').order_by('source_operation__sequence'))
+def task_graph(order, *, catalog_read=False):
+    evidence_fields = ('source_operation__effective_step', 'work_center', 'workshop')
+    if catalog_read:
+        # The GET already loaded this order and its schedule in the same
+        # transaction. The reverse manager attaches that exact parent to
+        # each task without deserializing the large snapshots per task.
+        tasks = order.productionworkshoptask_set.filter(company_id=order.company_id).select_related(*evidence_fields)
+    else:
+        tasks = Task.objects.filter(work_order=order,company_id=order.company_id).select_related(
+            'work_order__source_schedule', *evidence_fields)
+    tasks = list(tasks.order_by('source_operation__sequence'))
     nodes=route_nodes(order);byseq={t.source_operation.sequence:t for t in tasks}
     expected={seq for seq,node in nodes.items() if node['row']['decision']!='NOT_APPLICABLE'}
     if set(byseq)!=expected or len(byseq)!=len(tasks):fail('FG_TASK_SET_UNPROVEN','必经任务与完整冻结路线不一致，不能结转成品。')

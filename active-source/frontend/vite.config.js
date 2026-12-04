@@ -76,7 +76,22 @@ export default defineConfig(({ command, mode }) => {
     throw new Error('统一验收前端未通过启动器只读预检；拒绝直接启动。')
   }
   const proxy = configuredProxyTarget
-    ? { '/api': { target: configuredProxyTarget, changeOrigin: true } }
+    ? { '/api': { target: configuredProxyTarget, changeOrigin: true, configure(upstream) {
+      const started = new WeakMap()
+      upstream.on('proxyReq', (_outgoing, incoming) => {
+        if (incoming.method === 'GET' && incoming.url?.split('?')[0] === '/api/planning/finished-goods-handovers/') {
+          started.set(incoming, performance.now())
+        }
+      })
+      upstream.on('proxyRes', (response, incoming) => {
+        const start = started.get(incoming)
+        const readId = response.headers['x-pce-read-id']
+        if (start === undefined || typeof readId !== 'string' || !/^[a-f0-9]{32}$/.test(readId)) return
+        response.headers['server-timing'] = [response.headers['server-timing'],
+          `pce-upstream;dur=${(performance.now() - start).toFixed(2)}`,
+          `pce-read-id;desc="${readId}"`].filter(Boolean).join(', ')
+      })
+    } } }
     : {}
   // node_modules can be a shared dependency junction. Optimizer caches must
   // belong to this source tree and must not race its live development server.

@@ -137,18 +137,27 @@ def read_finished_goods(*,user,work_order_id=None,transfer_id=None,recovery_acti
         qualification,scope=_read_qualification(actor,selected.task,selected)
         if qualification is None:fail('FG_READ_DENIED','无该末道本人、指定接收或既有独审读取范围。',403)
         work_order_id=selected.work_order_id
+    from pde.routing_read_context import _current
+    request_read = (_current.get() or {}).get('__http_get_read__') is True
+    historical_receipt = selected is not None and selected.status == 'received' and request_read and recovery_action is None
     from .work_order_models import ProductionWorkOrder
     options=[]
     for candidate in ProductionWorkOrder.objects.filter(company_id=actor.company_id,usage_purpose__in=('TEST_BUSINESS','PRODUCTION_USE')).select_related('source_schedule','material','uom'):
-        try:_,_,last,_=task_graph(candidate)
+        try:_,_,last,_=task_graph(candidate,catalog_read=request_read)
         except PlanningBusinessError:continue
         q,label=_read_qualification(actor,last)
         if q is None:
             for existing in Transfer.objects.filter(work_order=candidate).order_by('-pk'):
-                q,label=_read_qualification(actor,last,existing)
+                if historical_receipt and existing.pk == selected.pk and last.pk == selected.task_id:
+                    q,label=qualification,scope
+                else:
+                    q,label=_read_qualification(actor,last,existing)
                 if q:break
         if q:
             qualification=qualification or q;scope=scope or label
+            if historical_receipt and candidate.pk == work_order_id:
+                # The HTTP GET is already in a single read transaction.
+                terminal = last
             options.append({'id':candidate.pk,'no':candidate.no,'usagePurpose':candidate.usage_purpose,'terminalTaskId':last.pk,'terminalTaskNo':last.no,'statusLabel':'本人职责范围内正式生产工单' if candidate.usage_purpose=='PRODUCTION_USE' else '本人职责范围内测试生产工单'})
     receiver_q=warehouse_qualification(actor,required=False)
     if not receiver_q['ready']:receiver_q=warehouse_qualification(actor,required=False,purpose='PRODUCTION_USE')
@@ -157,16 +166,35 @@ def read_finished_goods(*,user,work_order_id=None,transfer_id=None,recovery_acti
     if qualification is None:fail('FG_READ_DENIED','当前没有本人末道、指定成品接收或既有独审读取资格。',403)
     if work_order_id is not None:
         if not any(x['id']==work_order_id for x in options):fail('FG_READ_DENIED','请求工单超出当前本人／指定接收／独审范围。',403)
-        order=order_for(actor,work_order_id);_,_,terminal,_=task_graph(order)
+        order=order_for(actor,work_order_id)
+        if terminal is None:
+            _,_,terminal,_=task_graph(order,catalog_read=request_read)
     headers=[]
     for row in Transfer.objects.filter(company_id=actor.company_id).select_related('work_order','task__workshop','created_by').order_by('-pk'):
         if work_order_id is not None and row.work_order_id!=work_order_id:continue
-        if _read_qualification(actor,row.task,row)[0]:headers.append(_row_facts(row))
+        row_qualification = (qualification if historical_receipt and row.pk == selected.pk
+                             else _read_qualification(actor,row.task,row)[0])
+        if row_qualification:headers.append(_row_facts(row))
     if selected and not any(x['id']==selected.pk for x in headers):fail('FG_READ_DENIED','成品单已不在读取范围。',403)
     selected_facts=next((x for x in headers if selected and x['id']==selected.pk),None)
     source_q=source_qualification(actor,'prepare',terminal,required=False) if terminal else None
     closure=None;product=None;batch_hash=None;batch=[];blockers=[];current_valid=True
-    if order:
+    if historical_receipt:
+        # _row_facts has already verified the transfer audit and native WMS
+        # event, intent, inbound and stock. This describes that closed receipt.
+        source = selected.source_snapshot
+        frozen = source.get('executionClosure')
+        product = source.get('product')
+        if (not isinstance(frozen, dict) or not isinstance(product, dict)
+                or frozen.get('contractVersion') != 'PCE-NATIVE-MES-ORDER-CLOSURE-V1'
+                or frozen.get('companyId') != actor.company_id or frozen.get('workOrderId') != order.pk
+                or frozen.get('usagePurpose') != order.usage_purpose or frozen.get('terminalTaskId') != selected.task_id
+                or selected.task_id != terminal.pk or frozen.get('product') != product.get('sourceProduct')
+                or not isinstance(frozen.get('tasks'), list) or not frozen['tasks']
+                or _hash(frozen) != source.get('closureHash')):
+            fail('FG_HISTORICAL_CLOSURE_UNPROVEN','入库原生产完结凭证与成品单冻结来源不一致。')
+        closure = {'ready':True,'hash':None}
+    elif order:
         try:
             from .completed_closure_read_cache import read_completed_closure
             closure=read_completed_closure(order);product=product_basis(order);blockers+=closure['blockingReasons'];current_valid=closure['ready']
@@ -233,7 +261,10 @@ def read_finished_goods(*,user,work_order_id=None,transfer_id=None,recovery_acti
         'companyId':actor.company_id,'usagePurpose':purpose or ('MIXED_AUTHORIZED' if any(x['usagePurpose']=='PRODUCTION_USE' for x in options) else 'TEST_BUSINESS'),'purposeLabel':('正式生产用途；独立开发样本，尚未授予企业试点放行' if purpose=='PRODUCTION_USE' else '按当前授权逐单核实原生用途；目录不授予写入资格' if purpose is None else '隔离测试用途；成品测试入库与正式库存隔离，测试代办按真实账号留痕，不冒称用户本人点击。'),
         'currentActorEvidence':qualification['currentActorEvidence'],'readScopeLabel':scope,'workOrderOptions':options,'transfers':headers,
         'selectedTransfer':selected_facts,'selectedWorkOrder':None if not order else {'id':order.pk,'no':order.no,'usagePurpose':order.usage_purpose,'terminalTaskId':terminal.pk,
-            'terminalTaskNo':terminal.no,'product':product,'closureReady':bool(closure and closure['ready']),'closureStatusLabel':'生产执行已独审完结' if closure and closure['ready'] else '生产执行完结证明未满足',
+            'terminalTaskNo':terminal.no,'product':product,'closureReady':bool(closure and closure['ready']),
+            'closureStatusLabel':('入库时生产执行已独审完结（历史凭证）' if historical_receipt else
+                '生产执行已独审完结' if closure and closure['ready'] else '生产执行完结证明未满足'),
+            **({'closureProofSource':'AUDITED_RECEIVED_TRANSFER','currentClosureChecked':False} if historical_receipt else {}),
             'expectedClosureHash':closure['hash'] if closure else None,'expectedTerminalBatchHash':batch_hash,'terminalWorkloadRanges':batch,
             'expectedTaskVersion':terminal.version,'expectedTaskSourceSnapshotHash':terminal.source_snapshot_hash},
         'currentSourceValid':current_valid,'blockingReasons':blockers,'availableActions':actions,'destinationChoices':destinations,'receiverChoices':receivers,

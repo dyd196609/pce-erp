@@ -20,42 +20,53 @@ export function installMesReadIntentCapture() {
  },true)
  // Initial document refresh includes script/bootstrap/auth preparation.
  if(!intent)beginMesReadIntent('document-navigation',0)
- if (globalThis.location?.hash.startsWith('#/planning/operation-handovers')) observeHandoverNavigation()
+ if (documentDetailPath()) observeDocumentNavigation()
 }
 export function markMesRouteStart(){if(!intent)beginMesReadIntent('programmatic-route');intent.routeStarted=now()}
 export function markMesRouteEnd(){if(intent)intent.routeFinished=now()}
-const handoverResources = new Set([
- '/api/enterprise/masterdata/materials/facts/', '/api/masterdata/enterprise/materials/facts/',
- '/api/access-control/profile/', '/api/planning/operation-handovers/',
+const documentDetailPaths = new Map([
+ ['#/planning/operation-handovers', '/api/planning/operation-handovers/'],
+ ['#/planning/finished-goods-handovers', '/api/planning/finished-goods-handovers/'],
 ])
-function collectHandoverResources(entries) {
+const startupResources = new Set([
+ '/api/enterprise/masterdata/materials/facts/', '/api/masterdata/enterprise/materials/facts/',
+ '/api/access-control/profile/',
+])
+function documentDetailPath() {
+ return documentDetailPaths.get(globalThis.location?.hash.split('?')[0])
+}
+function collectDocumentResources(entries) {
  for (const entry of entries) {
   const url = new URL(entry.name)
-  if (url.origin === globalThis.location?.origin && handoverResources.has(url.pathname)) {
+  if (url.origin === globalThis.location?.origin && (startupResources.has(url.pathname) || url.pathname === documentDetailPath())) {
    documentResourceEntries.push(entry)
   }
  }
 }
-function observeHandoverNavigation() {
+function observeDocumentNavigation() {
  if (!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('resource')) return
  // Native resource buffers can fill while Vite loads modules. Start observing
  // before mounting, then disconnect at the first complete document detail.
- documentResourceObserver = new PerformanceObserver(list => collectHandoverResources(list.getEntries()))
+ documentResourceObserver = new PerformanceObserver(list => collectDocumentResources(list.getEntries()))
  documentResourceObserver.observe({type:'resource', buffered:true})
 }
-function handoverDocumentRequests() {
+function documentRequests() {
  if (documentResourceObserver) {
-  collectHandoverResources(documentResourceObserver.takeRecords())
+  collectDocumentResources(documentResourceObserver.takeRecords())
   documentResourceObserver.disconnect()
   documentResourceObserver = null
  } else {
-  collectHandoverResources(globalThis.performance?.getEntriesByType?.('resource') || [])
+  collectDocumentResources(globalThis.performance?.getEntriesByType?.('resource') || [])
  }
  return documentResourceEntries.splice(0).map(entry => {
   const url = new URL(entry.name)
+  const timing = name => entry.serverTiming?.find(mark => mark.name === name)
   return {path:url.pathname, startMs:entry.startTime, requestStartMs:entry.requestStart,
    responseStartMs:entry.responseStart, endMs:entry.responseEnd,
-   serverMs:entry.serverTiming?.find(mark => mark.name === 'routing-read')?.duration ?? null}
+   serverMs:timing('routing-read')?.duration ?? null,
+   ...(url.pathname === '/api/planning/finished-goods-handovers/' ? {
+    proxyUpstreamMs:timing('pce-upstream')?.duration ?? null, readId:timing('pce-read-id')?.description ?? null,
+   } : {})}
  })
 }
 export function useMesReadTiming(readState){
@@ -74,14 +85,17 @@ export function useMesReadTiming(readState){
     componentReadMs:completed-current.componentStarted,routeAuthPreparationMs:current.intent.routeFinished!==null && current.intent.routeStarted!==null
       ? current.intent.routeFinished-current.intent.routeStarted:null,http:current.intent.http,
     ready:true,url:globalThis.location?.href,contains:'total includes route/auth + HTTP/server + validation/DOM; spans overlap'}
-   if (sample.startKind === 'document-navigation' && globalThis.location?.hash.startsWith('#/planning/operation-handovers')) {
-    sample.documentRequests = handoverDocumentRequests()
+   const detailPath = documentDetailPath()
+   if (sample.startKind === 'document-navigation' && detailPath) {
+    sample.documentRequests = documentRequests()
+    const detailRequest = sample.documentRequests.find(entry => entry.path === detailPath)
     sample.startupMilestones = {
      navigationStartMs: 0,
      routerStartedMs: current.intent.routeStarted,
      sessionCheckedMs: globalThis.performance?.getEntriesByName?.('pce:handover-session-checked').at(-1)?.startTime ?? null,
      routeReadyMs: current.intent.routeFinished,
-     detailRequestIssuedMs: sample.documentRequests.find(entry => entry.path === '/api/planning/operation-handovers/')?.requestStartMs ?? null,
+     detailRequestIssuedMs: detailRequest?.requestStartMs ?? null,
+     ...(detailPath === '/api/planning/finished-goods-handovers/' ? {detailResponseReceivedMs:detailRequest?.endMs ?? null} : {}),
      detailOperableMs: completed,
     }
    }

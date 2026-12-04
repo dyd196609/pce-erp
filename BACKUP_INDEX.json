@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "3c1f50f853786340fac995b040c976539488c2e01718a311808ab7388c3e8810",
+  "runtimeManifestSHA256": "99a498aa8f3ac6997c9b1b799da6c3ab755e83e0af8d1036afaf276b9a2734e7",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -4465,8 +4465,8 @@
       },
       {
         "path": "backend/planning/finished_goods_authority.py",
-        "sha256": "17b54fcf2ea92ec46e54fe293b165f4090e672ffdd3368f539909fe01d9322cb",
-        "bytes": 13051,
+        "sha256": "bbe364002c5eaa92179a49032cb59dbc9275fe0e0313c63e940e3925a3c5c04c",
+        "bytes": 13513,
         "untracked": false
       },
       {
@@ -4513,8 +4513,8 @@
       },
       {
         "path": "backend/planning/finished_goods_service.py",
-        "sha256": "98da26344992d64a1a2b0befe45b0b31be95f63c6b915a8044494ab8a247123f",
-        "bytes": 41876,
+        "sha256": "c4f674dd3bd221d4b6f2253cb0d6186325d90ddad763e84b858a588fb6da8460",
+        "bytes": 44073,
         "untracked": false
       },
       {
@@ -20665,8 +20665,8 @@
       },
       {
         "path": "frontend/src/meta/runtime/mesReadTiming.js",
-        "sha256": "11ae62c0bcc7e311aa7b0bcd07eecf5f7e1b93ba2e51fa78ff92d910404b219c",
-        "bytes": 5713,
+        "sha256": "da81620d9f0042869491926408c93e06c8093b309ad9f42dff38b643eae2a59e",
+        "bytes": 6319,
         "untracked": false
       },
       {
@@ -24769,8 +24769,8 @@
       },
       {
         "path": "frontend/vite.config.js",
-        "sha256": "a98fc0d935a1a1f2b5a7e4a266d832928cac30326e849923855ba5e55ef2c53c",
-        "bytes": 6322,
+        "sha256": "bb77ea2d0e9f780fffc5fc660135ca8c723c58fa2efcaaa7e9fbd407afc95381",
+        "bytes": 7138,
         "untracked": false
       }
     ],
