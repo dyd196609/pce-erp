@@ -50,7 +50,7 @@ class OperationReportFactsView(APIView):
                 raise PlanningBusinessError('OPERATION_REPORT_QUERY_INVALID', '任务身份须为正整数。', http_status=400)
             raw_order=request.query_params.get('workOrderId')
             if raw_order is not None and not re.fullmatch('[1-9][0-9]{0,17}',raw_order):raise PlanningBusinessError('OPERATION_REPORT_QUERY_INVALID','工单须为准确正整数。',http_status=400)
-            return self.result(read_operation_reports(user=request.user, task_id=int(raw) if raw else None,work_order_id=int(raw_order) if raw_order else None))
+            return self.result(read_operation_reports(user=request.user, task_id=int(raw) if raw else None,work_order_id=int(raw_order) if raw_order else None, include_business_identity=True))
         except (PlanningBusinessError, ArrangementError) as error:
             return self.result(code=error.code, message=getattr(error, 'message', str(error)), status=getattr(error, 'http_status', 409))
         except DatabaseError:

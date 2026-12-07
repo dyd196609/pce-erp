@@ -315,11 +315,122 @@ def _reports(task, start, *, recorded_dates=None):
     return rows, total
 
 
+def _component_trace_for_report(task, order_id, line_id):
+    """Read explicit component names from the task's frozen workload evidence."""
+    operation = task.source_snapshot['operation']
+    step = operation.get('frozenStep') or {}
+    if task.work_order.usage_purpose == 'TEST_BUSINESS':
+        reference = step.get('savedWorkloadReference') or {}
+        component_keys = reference.get('componentKeys') or []
+        components = [row for row in (reference.get('inputs') or [])
+                      if row.get('componentKey') in component_keys and row.get('componentLabel')]
+        if not components or reference.get('stepId') != operation.get('effectiveStepId'):
+            return [], []
+        return [row['componentLabel'] for row in components], [{
+            'testWorkloadId': reference.get('id'), 'baselineItemId': reference.get('baselineItemId'),
+            'calculationDetailIds': [row['detailId'] for row in components if row.get('detailId')],
+        }]
+
+    from pde.models import EngineeringCalculationDetail, ProductionPlanOperationRequirementAllocation
+
+    work_order = task.work_order
+    version = step.get('engineeringVersion') or {}
+    base_calculation_id = version.get('mainCalculationId')
+    if not base_calculation_id:
+        return [], []
+    allocations = ProductionPlanOperationRequirementAllocation.objects.filter(
+        pk__in=operation.get('allocationIds') or [], company_id=task.company_id,
+        production_plan_id=work_order.production_plan_id, routing_step_id=operation.get('effectiveStepId'),
+    ).select_related('operation_requirement__source_fact__source_detail')
+    names, sources = [], []
+    for allocation in allocations:
+        saved = allocation.source_snapshot
+        scope = saved.get('planEngineeringSource') or {}
+        requirement = allocation.operation_requirement
+        fact = requirement.source_fact
+        if (not fact or not fact.source_detail_id or saved.get('sourceFactId') != fact.pk
+                or saved.get('sourceHash') != requirement.source_hash
+                or scope.get('manufacturingOutputId') != version.get('effectiveManufacturingOutputId')
+                or scope.get('sourceEngineeringCalculationId') != base_calculation_id):
+            continue
+        detail = fact.source_detail
+        # A derived operation fact can refer to exact component totals in
+        # the manufacturing calculation. Follow only its recorded input.
+        details = [detail] if detail.calculation_id == base_calculation_id else []
+        if not details:
+            dependencies = [row.get('source') or {} for row in detail.dependency_snapshot or []]
+            ids = [row.get('sourceDetailId') for row in dependencies
+                   if row.get('sourceCalculationId') == base_calculation_id
+                   and row.get('sourceFactId') in (scope.get('inputFactIds') or [])]
+            details = EngineeringCalculationDetail.objects.filter(pk__in=ids,
+                calculation_id=base_calculation_id, status='succeeded').order_by('pk')
+        for original in details:
+            inputs = original.input_snapshot
+            rows = (inputs.get('ruleInputs') or {}).get('componentResults') or []
+            matching = []
+            for row in rows:
+                identity = row.get('sourceIdentity') or {}
+                baseline_item_id = (row.get('inputProof') or {}).get('baselineItemId')
+                if (identity.get('companyId') == task.company_id
+                        and identity.get('salesOrderId') == order_id
+                        and identity.get('salesOrderItemId') == line_id
+                        and baseline_item_id in (scope.get('baselineItemIds') or [])
+                        and row.get('component')):
+                    matching.append(row['component'])
+            if matching:
+                names.extend(matching)
+                sources.append({
+                    'allocationId': allocation.pk, 'allocationAuditId': allocation.audit_record_id,
+                    'requirementId': requirement.pk, 'sourceFactId': fact.pk,
+                    'sourceCalculationId': fact.calculation_id, 'manufacturingOutputId': scope['manufacturingOutputId'],
+                    'baselineItemIds': scope.get('baselineItemIds') or [],
+                    'manufacturingCalculationId': base_calculation_id, 'calculationDetailId': original.pk,
+                })
+    return names, sources
+
+
+def _report_business_identity(task):
+    from sales.models import SalesOrderItem
+
+    work_order = task.work_order
+    frozen = work_order.source_snapshot
+    product = frozen.get('product') if work_order.usage_purpose == 'TEST_BUSINESS' else frozen
+    product = product or {}
+    order_id = product.get('salesOrderId') or product.get('orderId')
+    line_id = product.get('salesOrderItemId')
+    line = SalesOrderItem.objects.filter(pk=line_id, sales_order_id=order_id,
+        sales_order__company_id=task.company_id).select_related('sales_order').first()
+    if not line or (product.get('orderNo') and product['orderNo'] != line.sales_order.order_no):
+        reason = '任务冻结工单未能核实同公司的原销售订单行。'
+        return {'orderNo': None, 'productName': None, 'componentNames': [],
+                'businessIdentitySources': {field: {'missingReason': reason}
+                                            for field in ('orderNo', 'productName', 'componentNames')}}
+    source = {
+        'workOrderId': work_order.pk, 'workOrderNo': work_order.no, 'salesOrderId': order_id,
+        'salesOrderItemId': line_id, 'salesOrderLineNo': line.line_no,
+    }
+    product_name = product.get('materialName') if product.get('materialId') == line.material_id else None
+    names, proofs = _component_trace_for_report(task, order_id, line_id)
+    return {
+        'orderNo': line.sales_order.order_no, 'productName': product_name or None,
+        'componentNames': list(dict.fromkeys(names)),
+        'businessIdentitySources': {
+            'orderNo': source,
+            'productName': {**source, 'materialId': product['materialId']} if product_name else
+                {'missingReason': '冻结工单没有与本订单行一致的产品名称依据。'},
+            'componentNames': {**source, 'workOrderOperationId': task.source_operation_id,
+                               'proofs': proofs} if proofs else
+                {'missingReason': '该工序的冻结作业量来源未能核实逐部件名称。'},
+        },
+    }
+
+
+
 from .operation_resource_read_scope import scoped_execution_read
 
 
 @scoped_execution_read
-def read_operation_reports(*, user, task_id=None,work_order_id=None):
+def read_operation_reports(*, user, task_id=None,work_order_id=None, include_business_identity=False):
     actor, runtime_scope = receipt_service._actor(user)
     if task_id is not None and (type(task_id) is not int or task_id <= 0):
         _fail('OPERATION_REPORT_QUERY_INVALID', '任务身份须为正式正整数。', 400)
@@ -335,10 +446,13 @@ def read_operation_reports(*, user, task_id=None,work_order_id=None):
         records = records.filter(pk=task_id)
     if work_order_id is not None:records=records.filter(work_order_id=work_order_id)
     tasks = []
+    selected_record = None
     for task in records:
         start = task.operation_start
         if not start_service._owned(actor, task, employee) or start.started_by_id != actor.pk:
             continue
+        if include_business_identity and task.pk == task_id:
+            selected_record = task
         source = start_service._source(task, actor)
         execution = start_service._verify_record(start, task)
         if getattr(task, 'execution_mode', 'QUANTIFIED') != 'QUANTIFIED':
@@ -389,6 +503,8 @@ def read_operation_reports(*, user, task_id=None,work_order_id=None):
     if work_order_id is not None and not tasks:_fail('OPERATION_REPORT_TASK_NOT_VISIBLE','当前测试工单不在本人报工读取范围。',403)
     if task_id and selected is None:
         _fail('OPERATION_REPORT_TASK_NOT_VISIBLE', '所选任务不属于当前账号本公司本人已开工范围。', 403)
+    if selected_record is not None:
+        selected.update(_report_business_identity(selected_record))
     empty = {'ready': False, 'statusLabel': '请选择本人已开工任务', 'missingItems': ['请选择本人已开工任务。']}
     facts = {'contractVersion': CONTRACT, 'moduleCode': MODULE, 'factSource': 'server', 'currentStateSource': 'server',
         'usagePurpose':selected['usagePurpose'] if selected else ('MIXED_AUTHORIZED' if any(x['usagePurpose']=='PRODUCTION_USE' for x in tasks) else 'TEST_BUSINESS'),'purposeLabel':('正式生产用途来源（独立开发测试环境不代表企业放行）' if selected and selected['usagePurpose']=='PRODUCTION_USE' else '本人授权任务含正式与测试来源；各任务用途独立核验，独立环境不代表企业放行' if not selected and any(x['usagePurpose']=='PRODUCTION_USE' for x in tasks) else '隔离测试用途；服务测试代办记录按原办理账号追溯，不表示用户本人点击'),

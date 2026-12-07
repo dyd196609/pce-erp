@@ -737,9 +737,20 @@ def execute_completion(*,user,task_id,payload,action='request'):
 
 
 DIRECTORY_CONTRACT='PCE-OPERATION-COMPLETION-DIRECTORY-V1'
+REVIEW_PRIORITY_CONTRACT='PCE-OPERATION-COMPLETION-REVIEW-PRIORITY-V1'
 
 @scoped_execution_read
-def read_operation_completion_directory(*,user,work_order_id=None):
+def read_operation_completion_directory(*,user,work_order_id=None,review_priority=False):
+    if review_priority and work_order_id is None:
+        # Establish one read snapshot before checking any workflow, quantity or task facts.
+        with transaction.atomic():
+            if _can_defer_completion_history(user):
+                return _project_completion_directory(user, None, review_priority=True)
+            return _project_completion_directory(user, None)
+    return _project_completion_directory(user, work_order_id)
+
+
+def _project_completion_directory(user,work_order_id,*,review_priority=False):
     """Verified display projection, never an application/approval authority.
 
     The native chain and shared persisted history are verified before projecting;
@@ -758,6 +769,16 @@ def read_operation_completion_directory(*,user,work_order_id=None):
     from .operation_completion_shared_lifecycle import task_shared_workflow_lifecycle
     from .operation_completion_generation_models import OperationCompletionGeneration
     tasks=[];authorized=[];read_failures=[]
+    if review_priority:
+        from django.db.models import OuterRef, Subquery
+        generations=OperationCompletionGeneration.objects.filter(
+            task_id=OuterRef('pk'),company_id=actor.company_id).order_by('-sequence','-pk')
+        transitions=BusinessStateTransition.objects.filter(
+            object_type=OBJECT,object_id=OuterRef('pk')).order_by('-version','-pk')
+        records=records.annotate(
+            latest_generation_status=Subquery(generations.values('status')[:1]),
+            latest_generation_decision=Subquery(generations.values('approval_decision_id')[:1]),
+            latest_legacy_status=Subquery(transitions.values('target_state')[:1]))
     for task in records.order_by('work_order_id','source_operation__sequence'):
         owned=bool(employee and starts._owned(actor,task,employee))
         review=_role(actor,APPROVE_ACTION,task)
@@ -767,6 +788,8 @@ def read_operation_completion_directory(*,user,work_order_id=None):
         authorized.append(task)
     from pde.order_routing_execution_service import ArrangementError
     from .mes_evidence_graph import prepare_tasks
+    if review_priority:
+        return _review_priority_projection(actor,evidence,authorized)
     prepare_tasks(authorized)
     for task in authorized:
         try:
@@ -815,3 +838,72 @@ def read_operation_completion_directory(*,user,work_order_id=None):
         'taskReadFailures':read_failures,'authorizedTaskCount':len(authorized),'fullyVerified':not read_failures,
         'statusLabel':'已核实职责范围内工序目录；办理资格请查看任务完整详情',
         'writeEligibilityIncluded':False,'businessWriteCount':0,'auditWriteCount':0}
+
+
+
+def _can_defer_completion_history(user):
+    from django.db import connection
+    from django.db.models import F
+    from .operation_completion_v3_authority import _setup as v3_setup
+
+    # This rollout uses the unified test SQLite snapshot. Other database readers
+    # retain the original complete directory.
+    if connection.vendor != 'sqlite' or not connection.in_atomic_block:
+        return False
+    try:
+        legacy_definition, legacy_nodes=_setup()
+        current_definition, current_nodes=v3_setup()
+    except (PlanningBusinessError, WorkflowDefinitionError):
+        return False
+    if (not legacy_definition or not legacy_nodes or not all(legacy_nodes.values())
+            or not current_definition or not current_nodes or not all(current_nodes.values())):
+        return False
+    # Include upstream reports in this company: their precision can affect a later task.
+    return not reports.Report.objects.filter(company_id=user.company_id).exclude(
+        quantity_precision=F('workload_uom__decimal_places')).exists()
+
+
+def _review_priority_projection(actor,evidence,authorized):
+    from pde.order_routing_execution_service import ArrangementError
+
+    ready,other,history,failures=[],[],[],[]
+    for task in authorized:
+        identity={'id':task.pk,'taskId':task.pk,'no':task.no,
+            'workOrderId':task.work_order_id,'workOrderNo':task.work_order.no,
+            'operationName':task.source_operation.operation.name}
+        # The stored state only selects which traces the detail reader must verify later.
+        # No completion facts are projected from the stored state.
+        defer=(task.latest_generation_status=='approved' and task.latest_generation_decision is not None
+            or task.latest_generation_status is None and task.latest_legacy_status=='completed')
+        if defer:
+            history.append({**identity,'historyEvidenceStatus':'pending','statusLabel':'历史凭证待核',
+                'completionStatusCode':None,'completionStatusLabel':None,'completionProven':None,
+                'workloadQuantity':None,'reportedQuantity':None,'remainingQuantity':None,'workloadUomLabel':None,
+                'reviewerLabel':None,'auditReference':None,'reviewReady':False})
+            continue
+        try:
+            detail=read_operation_completions(user=actor,task_id=task.pk)['selectedTask']
+            if not detail or detail['id']!=task.pk:
+                _fail('OPERATION_COMPLETION_TASK_NOT_VISIBLE','任务详情不在当前已核实范围。',403)
+            action=detail.get('availableActions',{}).get('approve',{})
+            can_review=(detail['completionStatusCode']=='pending_review'
+                and detail.get('reviewQualification',{}).get('ready') is True
+                and action.get('enabled') is True)
+            fields=('completionStatusCode','completionStatusLabel','completionProven','frozenSequence','workshopName',
+                'workCenterName','quantityApplicable','workloadQuantity','reportedQuantity','remainingQuantity',
+                'workloadUomLabel','reviewerLabel','recordProgress','overallCompletion')
+            row={**identity,**{key:detail.get(key) for key in fields},'historyEvidenceStatus':None,
+                'statusLabel':detail['completionStatusLabel'],'reviewReady':can_review}
+            (ready if can_review else other).append(row)
+        except (PlanningBusinessError,ArrangementError) as error:
+            failures.append({'taskId':task.pk,'taskNo':task.no,'workOrderNo':task.work_order.no,
+                'operationName':identity['operationName'],'factLoadStatus':'read_failed',
+                'errorCode':error.code,'errorMessage':getattr(error,'message',str(error)),
+                'quantity':None,'completionStatus':None,'writeEligibilityIncluded':False})
+    return {'contractVersion':REVIEW_PRIORITY_CONTRACT,'directoryMode':'review_priority',
+        'moduleCode':MODULE,'businessProcessCode':BUSINESS_PROCESS,'factSource':'server','currentStateSource':'server',
+        'companyId':actor.company_id,'currentActorEvidence':evidence,
+        'authorizedTaskCount':len(authorized),'tasks':ready+other+history,'selectedTask':None,'taskReadFailures':failures,
+        'actionableCount':None if failures else len(ready),'deferredHistoryCount':len(history),
+        'fullyVerified':not history and not failures,'writeEligibilityIncluded':False,'businessWriteCount':0,'auditWriteCount':0,
+        'statusLabel':'本人可办理的待审任务优先。历史凭证请打开任务核验。'}

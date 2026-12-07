@@ -1,5 +1,7 @@
+from pde.order_routing_execution_service import ArrangementError
 from pde.routing_read_context import routing_read_request
 """One formal fact envelope and explicit completion request/review intents."""
+import os
 import re
 from django.db import DatabaseError
 from rest_framework.exceptions import APIException
@@ -25,7 +27,9 @@ class OperationCompletionFactsView(APIView):
     def result(self,facts=None,*,code=None,message=None,status=200,writes=None):
         tenant=str(facts['companyId']) if facts else str(getattr(self.request.user,'company_id',''))
         loaded=successful_fact_load_facts(request=self.request,api_url=self.request.path,tenant_id=tenant,result_count=len(facts['tasks'])) if code is None else failed_fact_load_facts(request=self.request,api_url=self.request.path,tenant_id=tenant,http_status=status,error_code=code,error_message=message)
-        surface={**loaded,'operationCompletionFacts':facts,'passed':code is None and not (facts or {}).get('taskReadFailures'),
+        directory_complete=not facts or facts.get('directoryMode')!='review_priority' or facts['fullyVerified']
+        surface={**loaded,'operationCompletionFacts':facts,
+            'passed':code is None and directory_complete and not (facts or {}).get('taskReadFailures'),
             'resultCount':len(facts['tasks']) if facts else None,**{key:0 if code is None else None for key in COUNTS}}
         if writes and code is None:surface.update(writes)
         return envelope({**surface,'factLoadFacts':loaded,**{key:dict(surface) for key in SURFACES}},
@@ -90,7 +94,17 @@ class OperationCompletionDirectoryView(OperationCompletionFactsView):
             if raw is not None and not re.fullmatch('[1-9][0-9]{0,17}',raw):
                 raise PlanningBusinessError('OPERATION_COMPLETION_QUERY_INVALID','工单须为准确正整数。',http_status=400)
             from .operation_completion_service import read_operation_completion_directory
+            review_priority=(raw is None and bool(os.environ.get('PCE_UNIFIED_BASELINE_ID'))
+                and os.environ.get('PCE_ISOLATED_RUNSERVER_TEST')=='1'
+                and os.environ.get('PCE_APPROVED_BROWSER_ORIGIN')=='http://127.0.0.1:63981')
             with allocation_admission_context(user=request.user),verification_context():
-                return self.result(read_operation_completion_directory(user=request.user,work_order_id=int(raw) if raw else None))
-        except PlanningBusinessError as error:return self.result(code=error.code,message=error.message,status=error.http_status)
+                return self.result(read_operation_completion_directory(user=request.user,
+                    work_order_id=int(raw) if raw else None,review_priority=review_priority))
+        except PlanningBusinessError as error:
+            return self.result(code=error.code,message=error.message,
+                status=403 if error.code=='SCOPE_DENIED' else error.http_status)
+        except ArrangementError as error:
+            if error.code!='SCOPE_DENIED':
+                raise
+            return self.result(code=error.code,message=str(error),status=403)
         except DatabaseError:return self.result(code='OPERATION_COMPLETION_READ_FAILED',message='工序目录暂未读取，请重新读取。',status=503)

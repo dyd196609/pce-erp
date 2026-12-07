@@ -17,7 +17,7 @@
       <div class="controls">
         <label>正式任务<select aria-label="工序完工任务" :value="state.taskId" :disabled="busy || pending" @change="selectTask($event.target.value)">
           <option value="">请选择正式任务</option>
-          <option v-for="row in displayFacts?.tasks || []" :key="row.taskId" :value="String(row.taskId)">{{ row.no }} · {{ row.operationName }} · {{ progress.current ? row.overallCompletion.statusLabel : '结果待核实' }}</option>
+          <option v-for="row in displayFacts?.tasks || []" :key="row.taskId" :value="String(row.taskId)">{{ row.no }} · {{ row.operationName }} · {{ progress.current ? (row.statusLabel || row.overallCompletion.statusLabel) : '结果待核实' }}</option>
         </select></label>
         <button type="button" :disabled="busy" @click="controller.load()">重新读取完工事实</button>
       </div>
@@ -87,7 +87,11 @@
     </section>
     <section v-if="displayFacts" class="card" aria-label="工序完工任务列表">
       <h2>工序完工任务列表</h2>
-      <p>{{ state.facts ? `正式任务记录：${state.serverSurface.resultCount}` : '当前记录数量未知，上次列表仅供回看。' }}</p>
+      <template v-if="state.facts?.directoryMode === 'review_priority'">
+        <p data-review-priority-summary>授权任务 {{ state.facts.authorizedTaskCount }} 条 · 本人可办理待审 {{ state.facts.actionableCount ?? '待核' }} · 历史凭证待核 {{ state.facts.deferredHistoryCount }} 条</p>
+        <p>{{ state.facts.statusLabel }}</p>
+      </template>
+      <p v-else>{{ state.facts ? `正式任务记录：${state.serverSurface.resultCount}` : '当前记录数量未知，上次列表仅供回看。' }}</p>
       <PceEnterpriseListTable :ref="element => table.tableRef = element" :contract="listContract" :page-id="OPERATION_COMPLETION_PAGE.pageCode"
         table-id="production-operation-completion-main" :rows="rows" :table-rows="table.filteredRows" :filter-schema="OPERATION_COMPLETION_FILTERS"
         :filters="table.filters" :quick-search="table.quickSearch" :advanced-visible="table.advancedVisible" :selected-count="table.selectedRows.length"
@@ -97,14 +101,14 @@
         @clear-filters="table.clearFilters" @clear-sort="table.handleSort()" @export-current="table.exportCurrent"
         @clear-selection="table.selectedRows = []" @update-filter="table.updateFilter" @selection-change="table.selectedRows = $event" @sort-change="table.handleSort">
         <template #columns>
-          <el-table-column prop="frozenSequence" label="冻结路线／计划工序序号" width="180" /><el-table-column label="实际审核人" width="130"><template #default="{row}">{{ row.reviewerLabel || row.completionFact?.reviewerLabel || '尚未审核' }}</template></el-table-column><el-table-column prop="workOrderNo" label="生产工单编号" width="190" /><el-table-column prop="operationName" label="工序" width="130" />
+          <el-table-column prop="frozenSequence" label="冻结路线／计划工序序号" width="180" /><el-table-column label="实际审核人" width="130"><template #default="{row}">{{ row.historyEvidenceStatus === 'pending' ? row.statusLabel : row.reviewerLabel || row.completionFact?.reviewerLabel || '尚未审核' }}</template></el-table-column><el-table-column prop="workOrderNo" label="生产工单编号" width="190" /><el-table-column prop="operationName" label="工序" width="130" />
           <el-table-column prop="workshopName" label="车间" width="110" /><el-table-column prop="workCenterName" label="工作中心" width="180" />
           <el-table-column prop="workloadQuantity" label="原始作业量" width="160"><template #default="{ row }">{{ row.quantityApplicable === false ? '不单独计量' : row.workloadQuantity ?? '未核实' }}</template></el-table-column><el-table-column prop="reportedQuantity" label="累计已报量" width="160"><template #default="{ row }">{{ row.quantityApplicable === false ? '不适用数量报工' : row.reportedQuantity ?? '未核实' }}</template></el-table-column>
           <el-table-column prop="remainingQuantity" label="剩余未报量" width="150"><template #default="{ row }">{{ row.quantityApplicable === false ? '不单独计量' : row.remainingQuantity ?? '未核实' }}</template></el-table-column><el-table-column prop="workloadUomLabel" label="单位" width="100"><template #default="{ row }">{{ row.quantityApplicable === false ? '不适用' : row.workloadUomLabel }}</template></el-table-column>
-          <el-table-column prop="requestRecordId" label="申请追溯" width="170"><template #default="{ row }"><details><summary>查看追溯标识</summary>{{ row.requestRecordId ?? '尚无本次申请' }}</details></template></el-table-column>
+          <el-table-column prop="requestRecordId" label="申请追溯" width="170"><template #default="{ row }"><details><summary>查看追溯标识</summary>{{ row.historyEvidenceStatus === 'pending' ? row.statusLabel : row.requestRecordId ?? '尚无本次申请' }}</details></template></el-table-column>
           <el-table-column prop="submissionProgressLabel" label="本次提交进度" width="230" />
           <el-table-column prop="reviewProgressLabel" label="本次审核进度" width="200" />
-          <el-table-column prop="overallProgressLabel" label="工序整体正式状态" width="220"><template #default="{ row }"><PceBusinessStatus :status-label="row.overallProgressLabel" /></template></el-table-column>
+          <el-table-column prop="overallProgressLabel" label="工序整体正式状态" width="220"><template #default="{ row }"><PceBusinessStatus :status-label="row.overallProgressLabel" /><span v-if="row.reviewReady && state.facts"> · 本人可办理</span></template></el-table-column>
         </template>
         <template #actions="{ row }"><button type="button" :disabled="busy || pending" @click="selectTask(String(row.taskId))">查看任务</button></template>
       </PceEnterpriseListTable>
@@ -262,10 +266,10 @@ const approveExplanation = computed(() => !progress.value.current ? progress.val
 const issueLabel = item => typeof item === 'string' ? item : item?.statusLabel || item?.message || '原服务阻断项'
 const feedbackLabel = computed(() => state.writeState === 'verified' ? '提交成功 · 原申请／审核动作已独立核实' : pending.value ? '结果待确认 · 请只读核查原动作' : state.readState === 'read_failed' ? (Number(state.factLoadFacts?.httpStatus) === 403 ? '读取权限被拒绝' : '读取失败 · 数量及审核结果未知') : state.writeState.startsWith('rejected') ? '提交已被明确拒绝 · 请核对原服务原因' : state.writeState === 'writing' ? '正在提交本次明确动作' : '')
 const rows = computed(() => (displayFacts.value?.tasks || []).map(row => ({ ...row,
-  requestRecordId: progress.value.current ? row.recordProgress.recordId : null,
-  submissionProgressLabel: progress.value.current ? row.recordProgress.submissionLabel : '结果待核实',
-  reviewProgressLabel: progress.value.current ? row.recordProgress.reviewLabel : '结果待核实',
-  overallProgressLabel: progress.value.current ? row.overallCompletion.statusLabel : '结果待核实' })))
+  requestRecordId: progress.value.current ? row.recordProgress?.recordId ?? null : null,
+  submissionProgressLabel: progress.value.current ? row.recordProgress?.submissionLabel ?? row.statusLabel : '结果待核实',
+  reviewProgressLabel: progress.value.current ? row.recordProgress?.reviewLabel ?? row.statusLabel : '结果待核实',
+  overallProgressLabel: progress.value.current ? row.statusLabel ?? row.overallCompletion.statusLabel : '结果待核实' })))
 const listContract = createPceEnterpriseListContract({ pageCode: OPERATION_COMPLETION_PAGE.pageCode, pageType: 'list', title: OPERATION_COMPLETION_PAGE.title, moduleCode: 'MES' })
 const table = reactive(usePceEnterpriseListRuntime({ rows, filterSchema: OPERATION_COMPLETION_FILTERS, pageCode: OPERATION_COMPLETION_PAGE.pageCode,
   searchFields: OPERATION_COMPLETION_SEARCH_FIELDS, exportFileName: '工序完工任务.csv', exportColumns: OPERATION_COMPLETION_EXPORT_COLUMNS }))

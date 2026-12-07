@@ -34,6 +34,9 @@
             <div><dt>正式工单／工序</dt><dd>{{ selected.workOrderNo }}／{{ selected.sequence }} · {{ selected.operationName }}</dd></div>
             <div><dt>执行岗位／指定执行人</dt><dd>{{ selected.positionName }}／{{ selected.employeeName }}</dd></div>
             <div><dt>车间／工作中心</dt><dd>{{ selected.workshopName }}／{{ selected.workCenterName }}<span v-if="selected.workCenterCode">（{{ selected.workCenterCode }}）</span></dd></div>
+            <div><dt>订单号</dt><dd>{{ selected.orderNo || selected.businessIdentitySources?.orderNo?.missingReason || '服务端未提供' }}</dd></div>
+            <div><dt>产品名称</dt><dd>{{ selected.productName || selected.businessIdentitySources?.productName?.missingReason || '服务端未提供' }}</dd></div>
+            <div><dt>部件名称</dt><dd>{{ Array.isArray(selected.componentNames) && selected.componentNames.length ? selected.componentNames.join('、') : (selected.businessIdentitySources?.componentNames?.missingReason || '服务端未提供') }}</dd></div>
             <div><dt>正式执行模式</dt><dd data-execution-mode>{{ selected.executionModeLabel }}</dd></div>
             
           </dl>
