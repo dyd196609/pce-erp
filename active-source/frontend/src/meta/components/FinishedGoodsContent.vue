@@ -15,6 +15,7 @@
 <h3>关联入库结果（只读）</h3>
 <p>成品交接单编号：<strong data-testid="fg-transfer-no">{{ facts.selectedTransfer.no }}</strong></p>
 <p>关联入库单编号：<strong data-testid="fg-inbound-no">{{ facts.selectedTransfer.warehouseResult.inboundNo }}</strong>；入库状态：{{ facts.selectedTransfer.warehouseResult.statusLabel }}</p>
+<PceBusinessQr v-if="state.facts?.selectedTransfer?.warehouseResult?.inboundNo" type="inbound" :id="state.facts.selectedTransfer.id" :number="state.facts.selectedTransfer.warehouseResult.inboundNo" />
 <p>入库数量：{{ facts.selectedTransfer.warehouseResult.quantity }} {{ facts.selectedTransfer.warehouseResult.uomLabel }}；入库日期：{{ facts.selectedTransfer.warehouseResult.inboundDate }}</p>
 <details><summary>查看原入库单、库存流水及余额（只读）</summary>
 <p>入库单：{{ facts.selectedTransfer.warehouseResult.inboundNo }}（记录ID {{ facts.selectedTransfer.warehouseResult.inboundId }}）；来源交接单：{{ facts.selectedTransfer.warehouseResult.transferNo }}</p>
@@ -31,6 +32,7 @@
 <section v-if="facts"><h2>本人范围交接记录</h2><PceEnterpriseListTable :ref="e=>table.tableRef=e" :contract="listContract" :page-id="P.pageCode" table-id="test-fg-main" :rows="rows" :table-rows="table.filteredRows" :filter-schema="filterSchema" :filters="table.filters" :quick-search="table.quickSearch" :advanced-visible="table.advancedVisible" :selected-count="table.selectedRows.length" :active-filter-count="table.activeFilterCount" :sort-text="table.sortText" row-key="id" primary-field="no" primary-label="成品交接单编号" compact-freeze-primary min-width="1200px" :action-width="110" @update:quick-search="table.quickSearch=$event" @toggle-advanced="table.advancedVisible=!table.advancedVisible" @search="table.appliedSearch=table.quickSearch" @clear-filters="table.clearFilters" @clear-sort="table.handleSort()" @update-filter="table.updateFilter" @export-current="table.exportCurrent" @clear-selection="table.selectedRows=[]" @selection-change="table.handleSelectionChange" @sort-change="table.handleSort"><template #columns><el-table-column prop="workOrderNo" label="生产工单编号" width="220"/><el-table-column prop="productName" label="成品物料名称" width="230"/><el-table-column prop="quantity" label="成品数量" width="110"/><el-table-column prop="uomLabel" label="成品计量单位" width="130"/><el-table-column label="成品交接入库状态" width="230"><template #default="{row}"><PceBusinessStatus :status-label="row.statusLabel" /></template></el-table-column></template><template #actions="{row}"><button :disabled="locked" @click="choose('transferId',row.id)">读取原单</button></template></PceEnterpriseListTable></section>
 </div></template>
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
 import MesUnifiedPageGuide from '@/meta/components/MesUnifiedPageGuide.vue'
 import MesActionRestrictions from '@/meta/components/MesActionRestrictions.vue'
 import MesExecutionContext from '@/meta/components/MesExecutionContext.vue'

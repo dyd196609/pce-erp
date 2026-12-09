@@ -27,6 +27,7 @@
         <div><span class="eyebrow">{{ selectedHeader ? '正在查看本张交接记录' : selectedTask ? '当前来源任务' : '请选择交接对象' }}</span><h2>{{ selectedHeader?.businessNo || selectedHeader?.no || selectedTask?.taskNo || '工序交接' }}</h2></div>
         <PceBusinessStatus v-if="selectedHeader" :status-label="selectedHeader.receiptStateLabel || selectedHeader.statusLabel" />
       </div>
+      <PceBusinessQr v-if="state.facts?.selectedHandover?.id && state.facts.selectedHandover.taskId && (selectedHeader?.businessNo || selectedHeader?.no)" type="handover" :id="state.facts.selectedHandover.id" :context-id="state.facts.selectedHandover.taskId" :number="selectedHeader.businessNo || selectedHeader.no" />
       <dl v-if="selectedHeader || selectedTask" class="facts object-facts">
         <div><dt>{{ selectedHeader ? '实际交出任务／工序' : '来源任务／工序' }}</dt><dd>{{ selectedHeader ? (selectedHeader.sourceTaskNo || '本次服务未提供任务编号') : (selectedTask?.taskNo || '本次服务未提供任务编号') }}<template v-if="selectedHeader?.taskId">（任务记录 {{ selectedHeader.taskId }}）</template> · {{ (selectedHeader ? selectedHeader.sourceOperationName : selectedTask?.operationName) || '本次服务未提供工序名称' }}</dd></div>
         <div><dt>{{ selectedHeader ? '历史工作中心去向（当时记录）' : '来源工作中心' }}</dt><dd>{{ selectedHeader?.sourceWorkCenterName || selectedTask?.workCenterName || '待选择' }} → {{ selectedHeader?.targetWorkCenterName || '尚未选择交接单' }}</dd></div>
@@ -322,6 +323,7 @@
   </div>
 </template>
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
 import MesActionRestrictions from './MesActionRestrictions.vue'
 import MesUnifiedPageGuide from './MesUnifiedPageGuide.vue'
 import { learningPreference, handoverListQuery, readableCondition } from '@/meta/runtime/employeePagePresentation.js'

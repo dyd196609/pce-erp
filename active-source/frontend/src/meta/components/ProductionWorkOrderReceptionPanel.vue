@@ -18,7 +18,8 @@
     <p v-if="!state.facts && state.lastReadDisplay" role="alert" class="reception-error" data-section="work-order-previous-read-display">以下仅为同一账号、公司与计划的上次只读来源展示；当前资格及执行结果尚未核实，不作为本次放行依据。请重新读取当前结果。</p>
     <p v-if="state.executionMessage" role="status" class="work-order-boundary" data-section="work-order-execution-result">{{ state.executionMessage }}</p>
     <button v-if="state.executionState==='readback_pending'" type="button" :disabled="loading || executionBusy" @click="controller.load()">仅重新读取执行结果</button>
-    <template v-if="displayFacts">
+    <p v-if="workOrderLinkMismatch" role="alert">当前计划未返回此链接指定的工单，请从获准的工单入口重新核对。</p>
+    <template v-if="displayFacts && !workOrderLinkMismatch">
       <dl class="reception-facts" data-section="work-order-reception-summary">
         <div><dt>当前计划</dt><dd>{{ displayFacts.productionPlanNo }}</dd></div>
         <div><dt>{{ state.facts?'当前状态':'上次读取状态' }}</dt><dd><PceBusinessStatus :status-label="displayFacts.statusLabel" /></dd></div>
@@ -46,7 +47,7 @@
         <h3>正式生产工单</h3><PceBusinessStatus :status-label="displayFacts.workOrder.statusLabel" />
         <template v-if="displayFacts.workOrder.generated">
           <dl class="reception-facts" data-section="production-work-order-header">
-            <div><dt>生产工单号</dt><dd>{{ displayFacts.workOrder.no }}</dd></div>
+            <div><dt>生产工单号</dt><dd>{{ displayFacts.workOrder.no }}<PceBusinessQr v-if="state.facts?.workOrder?.id && state.facts.workOrder.no" type="workOrder" :id="state.facts.workOrder.id" :context-id="state.facts.productionPlanId" :number="state.facts.workOrder.no" /></dd></div>
             <div><dt>工单版本</dt><dd>{{ displayFacts.workOrder.version }}</dd></div>
             <div><dt>生产物料</dt><dd>{{ displayFacts.workOrder.materialCode }} · {{ displayFacts.workOrder.materialName }}</dd></div>
             <div><dt>工单数量与单位</dt><dd>{{ displayFacts.workOrder.quantityLabel }}</dd></div>
@@ -168,6 +169,7 @@
 </template>
 
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { planningApi } from '@/api/planning.js'
@@ -188,6 +190,8 @@ const owner = () => JSON.stringify([getTabAuthEpoch(), readTabIdentity()?.userId
 const controller = createWorkOrderReceptionController({ state, api: planningApi, companyId: () => readTabIdentity()?.companyId, owner })
 const loading = computed(() => state.readState === 'loading')
 const displayFacts = computed(() => state.facts || state.lastReadDisplay)
+const workOrderLinkMismatch = computed(() => route.query.workOrderId != null
+  && displayFacts.value && String(displayFacts.value.workOrder?.id) !== route.query.workOrderId)
 const executionBusy = computed(() => ['writing', 'reading'].includes(state.executionState))
 const executionActions = computed(() => projectWorkOrderExecutionActions(state.facts))
 const stepRows = computed(() => displayFacts.value?.sourceSchedule?.steps || [])

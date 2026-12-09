@@ -55,7 +55,7 @@
       <template v-if="detailOrder">
         <section class="detail-facts"><span>客户名称：<strong>{{ detailOrder.customerName }}</strong></span><span>销售订单状态：<strong>{{ detailOrder.statusLabel }}</strong></span><span>金额：<strong>{{ detailOrder.currency }} {{ detailOrder.totalAmount }}</strong></span><span>客户要求交期：<strong>{{ dateText(detailOrder.deliveryFacts?.customerRequiredDate) }}</strong></span><span>企业承诺交期：<strong>{{ dateText(detailOrder.deliveryFacts?.committedDeliveryDate) }}</strong></span><span>计划完成时间：<strong>{{ predictionText(detailOrder.deliveryFacts?.plannedCompletionDate) }}</strong></span><span>实际交付时间：<strong>{{ dateText(detailOrder.deliveryFacts?.actualDeliveryDate) }}</strong></span></section>
         <el-tabs>
-          <el-tab-pane label="01 基本信息"><p>订单编号：{{ detailOrder.orderNo }}；订单日期：{{ detailOrder.orderDate }}；类型：{{ detailOrder.orderTypeLabel }}；来源：{{ detailOrder.orderSourceLabel }}</p><p>销售组织：{{ detailOrder.departmentName }}；负责人：{{ detailOrder.salesOwnerName || '未指定' }}</p>
+          <el-tab-pane label="01 基本信息"><PceBusinessQr v-if="detailOrder.id && detailOrder.orderNo" type="order" :id="detailOrder.id" :number="detailOrder.orderNo" /><p>订单编号：{{ detailOrder.orderNo }}；订单日期：{{ detailOrder.orderDate }}；类型：{{ detailOrder.orderTypeLabel }}；来源：{{ detailOrder.orderSourceLabel }}</p><p>销售组织：{{ detailOrder.departmentName }}；负责人：{{ detailOrder.salesOwnerName || '未指定' }}</p>
             <section v-for="link in detailOrder.reviewLinks || []" :key="link.reviewId">
               <p>关联来源 {{ link.sourceRecordId }}／版本 {{ link.sourceVersion }}</p>
               <p>关联评审 {{ link.reviewId }}／V{{ link.reviewVersion }} · 订单行 {{ link.lineNos.join('、') }}</p>
@@ -160,6 +160,8 @@
 </template>
 
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
+import { businessRecordId } from '@/meta/runtime/businessQrLocation.js'
 import {supplyPlanTypeText,supplyPlanNumberText,sourceSelectionText} from '@/meta/runtime/authoritativeFieldPresentation.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -291,10 +293,29 @@ async function showDetail(row) {
   if (sequence !== detailReadSequence) return
   if (!response.success) return ElMessage.error(response.error?.message || '订单详情读取失败')
   const order = response.data.order
+  if (String(order?.id) !== String(row.id)) return ElMessage.error('当前返回的订单与所选订单不一致。')
   detailOrder.value = order
   detailVisible.value = true
   void readPaintRouting(() => salesApi.orderPaintRouting(order.id), { orderNo: order.orderNo, orderId: order.id })
 }
+watch(() => route.query.orderId, async value => {
+  if (value == null || route.query.mode) return
+  const id = businessRecordId(value)
+  if (!id) {
+    ElMessage.error('单据链接中的订单编号无效。')
+    return
+  }
+  if (detailVisible.value) {
+    detailVisible.value = false
+    await nextTick()
+  }
+  if (route.query.orderId !== value) return
+  try {
+    await showDetail({ id })
+  } catch (error) {
+    if (route.query.orderId === value) ElMessage.error(error?.message || '订单详情读取失败')
+  }
+}, { immediate: true })
 const linkedCandidate = ref(null)
 const linkedReviewItem = ref(null)
 const linkedRisk = ref('')

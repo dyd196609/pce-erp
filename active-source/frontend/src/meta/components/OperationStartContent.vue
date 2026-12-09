@@ -34,6 +34,7 @@
           <div><dt>本次读取范围</dt><dd>本人合法获派任务；查看不创建开工记录</dd></div>
         </dl>
         <template v-if="selected">
+          <PceBusinessQr v-if="state.facts?.selectedTask?.taskId && selected.no" type="task" :id="state.facts.selectedTask.taskId" :number="selected.no" />
           <dl class="facts source-facts">
             <div><dt>任务编号／派工状态</dt><dd>{{ selected.no }}／{{ selected.dispatchStatusLabel }}</dd></div>
             <div><dt>执行状态</dt><dd><PceBusinessStatus :status-label="selected.executionStatusLabel" /></dd></div>
@@ -96,6 +97,7 @@
   </div>
 </template>
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
 import { computed, inject, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { operationStartsApi } from '@/api/operationStarts.js'

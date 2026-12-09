@@ -1,3 +1,4 @@
+import { isBusinessQrNavigation } from '@/meta/runtime/businessQrLocation.js'
 import {OPERATION_START_PAGE,OPERATION_START_ROUTE_META,resolveOperationStartPageState} from '@/meta/runtime/operationStartContract.js'
 import {WORKSHOP_TASK_PAGE,WORKSHOP_TASK_ROUTE_META,resolveWorkshopTaskPageState} from '@/meta/runtime/workshopTaskDispatchContract.js'
 import {clearHomeBootstrap} from '@/meta/runtime/homeReadTiming.js'
@@ -1875,7 +1876,7 @@ router.beforeResolve(async (to) => {
       return { path: '/system-login', query: { redirect: targetPath, reason: 'tab-authentication-handoff-failed' } }
     }
   }
-  if (to.meta?.canonicalModuleId || to.meta?.requiresServerAuthentication) {
+  if (to.meta?.canonicalModuleId || to.meta?.requiresServerAuthentication || isBusinessQrNavigation(to)) {
     if (!hasUsableServerAuthentication()) {
       return { path: '/system-login', query: { redirect: to.fullPath, reason: 'formal-server-context-required' } }
     }

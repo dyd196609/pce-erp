@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "c9c133dfd157c0f4ae38678d73a160bf7ada3db5b37ca432e961c2b858203d27",
+  "runtimeManifestSHA256": "271169705c5ce6af5e012713206ff5024d8decb4d19742d3be8117f8601ceadf",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -14125,8 +14125,8 @@
       },
       {
         "path": "frontend/src/meta/components/FinishedGoodsContent.vue",
-        "sha256": "95922cbc365e6dac953c9c23e600aa5e7f34d6407bba54eb5b06a8698299a7a7",
-        "bytes": 19417,
+        "sha256": "b1faeb253b5794390d3f3b2f9dd6c4444347aa8031fd4afa0202c8a97bf4e1e1",
+        "bytes": 19684,
         "untracked": false
       },
       {
@@ -14137,8 +14137,8 @@
       },
       {
         "path": "frontend/src/meta/components/FormalProductionSchedulingPanel.vue",
-        "sha256": "c094d8175ee014bb0cbd0c54176c4c86e164a9640d0f36cd360d14cade590340",
-        "bytes": 22249,
+        "sha256": "7144eeb7a957faec6493dbbd126ce60ba5e78d0f332ec4e9a7fdc699fd1d630e",
+        "bytes": 22485,
         "untracked": false
       },
       {
@@ -14239,8 +14239,8 @@
       },
       {
         "path": "frontend/src/meta/components/OperationHandoverContent.vue",
-        "sha256": "fbe5e1051e9f88761cce4ed2e9b7fb6a9e57decbf6519d718e18715b42b46507",
-        "bytes": 109363,
+        "sha256": "ce4c4973adee9adffa8f5150fe80fe1fa71af52f1d4a940cd060c6f6819e28f3",
+        "bytes": 109746,
         "untracked": false
       },
       {
@@ -14251,8 +14251,8 @@
       },
       {
         "path": "frontend/src/meta/components/OperationStartContent.vue",
-        "sha256": "a6c453f06beb980fb813608c607862c86df7f080a2f813d4b4397e918a3edf89",
-        "bytes": 18157,
+        "sha256": "30092d19f46a880731ca2c81a31b0f290c1ab6189999d8f9226a302178434cc1",
+        "bytes": 18377,
         "untracked": false
       },
       {
@@ -14325,6 +14325,12 @@
         "path": "frontend/src/meta/components/PceBusinessNameConsumer.vue",
         "sha256": "10e38fc4414c1ae41d729a71f2f9c73f1c297c6e093eaea6ea78737b893a6e51",
         "bytes": 935,
+        "untracked": false
+      },
+      {
+        "path": "frontend/src/meta/components/PceBusinessQr.vue",
+        "sha256": "caa91bf6eaf2d7c4bc06130e4aeea70f3adce8a89f71daee7809db368cd0bc77",
+        "bytes": 3434,
         "untracked": false
       },
       {
@@ -14479,8 +14485,8 @@
       },
       {
         "path": "frontend/src/meta/components/ProductionWorkOrderReceptionPanel.vue",
-        "sha256": "09e80d268cb506d002d6b9685be5961c13f8e1cffe046f061fa71baac9dfdce6",
-        "bytes": 28172,
+        "sha256": "e56940de6cf8869e374a6ec89ef7121a670e0d3e92f3c1968b3e3664a2dab575",
+        "bytes": 28789,
         "untracked": false
       },
       {
@@ -18367,8 +18373,8 @@
       },
       {
         "path": "frontend/src/meta/pages/SalesOrderPage.vue",
-        "sha256": "1387c2afc8bc927037245059b3a0dcf43f61b4e8c01eb104e827bac7a80f8549",
-        "bytes": 50155,
+        "sha256": "b42fccd6408b9a9de76679d0d380163c795ea7b014e01d41538ea871ed91e2b8",
+        "bytes": 51126,
         "untracked": false
       },
       {
@@ -20370,6 +20376,12 @@
         "untracked": false
       },
       {
+        "path": "frontend/src/meta/runtime/businessQrLocation.js",
+        "sha256": "ebdd97074d0e013854618bd8e33301452b15b42abd1483f8d325ab8769e4ac29",
+        "bytes": 1772,
+        "untracked": false
+      },
+      {
         "path": "frontend/src/meta/runtime/businessRuntimeEngine.js",
         "sha256": "fc53b36807cabec819dd7d7ddfa4c84a5e5a8ec273dbfa0ff99cc86261900942",
         "bytes": 4071,
@@ -21888,6 +21900,18 @@
         "untracked": false
       },
       {
+        "path": "frontend/src/meta/vendor/qrcode-generator-2.0.4.mjs",
+        "sha256": "ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0",
+        "bytes": 51907,
+        "untracked": false
+      },
+      {
+        "path": "frontend/src/meta/vendor/qrcode-generator.LICENSE.txt",
+        "sha256": "b55108f03ff1498cf90f9ce25c30578726c2860ee85af49d944818513e64a46b",
+        "bytes": 1073,
+        "untracked": false
+      },
+      {
         "path": "frontend/src/meta/viewModels/businessPrintViewModelV11428427243.js",
         "sha256": "9e6846af594affada72f1d385ea38a3c266094aa827ce16a3135ec156727072b",
         "bytes": 1923,
@@ -22393,8 +22417,8 @@
       },
       {
         "path": "frontend/src/router/index.js",
-        "sha256": "8c085aeb79c89b2240ed24d9cdf4f857801477f8b99cade95d84661a38d80d54",
-        "bytes": 78931,
+        "sha256": "29381cec438be9317e95f70c9a781b8adb6ad7b5bf451f80ade74471070ca8c3",
+        "bytes": 79039,
         "untracked": false
       },
       {

@@ -15,7 +15,7 @@
     <p v-if="state.message" class="scheduling-message" role="status">{{ state.message }}</p>
     <template v-if="state.facts">
       <dl class="scheduling-facts" data-section="formal-scheduling-summary">
-        <div><dt>当前计划</dt><dd>{{ state.facts.productionPlanNo }}</dd></div>
+        <div><dt>当前计划</dt><dd>{{ state.facts.productionPlanNo }}<PceBusinessQr v-if="state.facts.productionPlanId && state.facts.productionPlanNo" type="plan" :id="state.facts.productionPlanId" :number="state.facts.productionPlanNo" /></dd></div>
         <template v-if="state.facts.activeSchedule">
           <div><dt>排程记录ID</dt><dd>{{ state.facts.activeSchedule.id }}</dd></div>
           <div><dt>当前修订</dt><dd>{{ state.facts.activeSchedule.revision }}</dd></div>
@@ -128,6 +128,7 @@
 </template>
 
 <script setup>
+import PceBusinessQr from '@/meta/components/PceBusinessQr.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { planningApi } from '@/api/planning.js'
