@@ -209,6 +209,7 @@
           :primary-field="wave1PrimaryField"
           :primary-label="wave1PrimaryLabel"
           :primary-width="wave1PrimaryWidth"
+          :action-width="foundationListActionWidth"
           min-width="1100px"
           @update:quick-search="wave1QuickSearch = $event"
           @search="wave1AppliedSearch = wave1QuickSearch"
@@ -240,7 +241,7 @@
               :key="column.key"
               :prop="column.key"
               :label="column.label"
-              :min-width="column.minWidth || 150"
+              :min-width="foundationListColumnWidth(column)"
               sortable
               :show-overflow-tooltip="!column.capacityQuantityContext"
           >
@@ -268,13 +269,13 @@
           </template>
         </PceEnterpriseListTable>
 
-        <div v-else class="table-wrap">
+        <div v-else class="table-wrap" :class="{ 'product-engineering-table': isProductEngineeringGroup }">
           <table>
             <thead>
               <tr>
                 <th>序号</th>
-                <th v-for="column in currentDefinition.columns" :key="column.key">{{ column.label }}</th>
-                <th>操作</th>
+                <th v-for="column in currentDefinition.columns" :key="column.key" :style="foundationNativeColumnStyle(column)">{{ column.label }}</th>
+                <th class="foundation-row-actions">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -286,7 +287,7 @@
                 <td v-for="column in currentDefinition.columns" :key="column.key">
                   {{ displayValue(row[column.displayKey || column.key], column) }}
                 </td>
-                <td>
+                <td class="foundation-row-actions">
                   <button type="button" class="link" @click="viewFoundationDetail(row)">查看详情</button>
                   <button v-if="selectedEntity === 'engineering-rule-definitions'" type="button" class="link" @click="viewEngineeringRule(row)">查看</button>
                   <button v-else-if="canMaintain" type="button" class="link" @click="editRow(row)">编辑</button>
@@ -703,6 +704,8 @@ const workloadSourceInvalidateKey = ref(0)
 const operationPanelScope = ref(null)
 const readDiagnostics = ref([])
 const entityReadStates = ref({})
+const productEngineeringCounts = ref({})
+let productEngineeringCountRead = 0
 const operationReferencesState = ref('idle')
 const operationReferencesError = ref('')
 const readScope = () => {
@@ -833,6 +836,7 @@ const newCreateIdempotencyKey = () => globalThis.crypto?.randomUUID?.()
 const createIdempotencyKey = ref(newCreateIdempotencyKey())
 
 const activeGroup = computed(() => groups.find((item) => item.key === selectedGroup.value) || Object.freeze({ key: '', label: '', entities: Object.freeze([]) }))
+const isProductEngineeringGroup = computed(() => selectedGroup.value === 'product-engineering')
 const currentDefinition = computed(() => definitions[selectedEntity.value] || Object.freeze({ label: '', shortLabel: '', help: '', columns: Object.freeze([]), fields: Object.freeze([]) }))
 const currentIdentity = computed(() => pageState.value.identity)
 const latestTemplateAdoption = computed(() => findOrderProductionTemplateAdoption(pageState.value.moduleId))
@@ -877,8 +881,27 @@ const currentRows = computed(() => {
 })
 const currentRecordCount = computed(() => loadStatus.value === 'loaded' && !providerFailed.value ? currentRows.value.length : null)
 function entityCountLabel(entity) {
+  if (isProductEngineeringGroup.value) return productEngineeringCounts.value[entity] ?? '读取中'
   if (entity === selectedEntity.value && loadStatus.value !== 'loaded') return '未知'
   return entityReadStates.value[entity] === 'loaded' ? rowsFor(entity).length : '未读取'
+}
+
+const foundationListActionWidth = computed(() => {
+  if (!isProductEngineeringGroup.value) return 96
+  return selectedEntity.value === 'engineering-rule-definitions' ? 208 : 144
+})
+
+function foundationListColumnWidth(column) {
+  if (column.minWidth) return column.minWidth
+  if (!isProductEngineeringGroup.value) return 150
+  if (column.key.endsWith('_name') || column.key === 'name') return 210
+  if (column.key.endsWith('_code') || column.key === 'code') return 175
+  if (['boolean', 'status'].includes(column.type)) return 92
+  return 150
+}
+
+function foundationNativeColumnStyle(column) {
+  return isProductEngineeringGroup.value ? { minWidth: foundationListColumnWidth(column) + 'px' } : undefined
 }
 const latestTemplateVersion = LATEST_BASE_DATA_TEMPLATE_VERSION
 const wave1PrimaryField = computed(() => {
@@ -1469,7 +1492,48 @@ function payloadFromForm() {
     : payload
 }
 
+async function refreshProductEngineeringCounts() {
+  const requestId = ++productEngineeringCountRead
+  productEngineeringCounts.value = {}
+  if (!isProductEngineeringGroup.value) return
+
+  const scope = readScope()
+  const identity = resolveCurrentIdentity()
+  const entities = activeGroup.value.entities
+  const owns = () => productEngineeringCountRead === requestId
+    && isProductEngineeringGroup.value && readScope() === scope
+  const loadCount = async entity => {
+    let label
+    try {
+      const value = requireEntityFacts(
+        await pdeApi.productionFoundationA1(entity, { readScope: 'entity' }), entity,
+      )
+      if (value.requestIdentity || entity !== 'engineering-rule-definitions') {
+        assertFoundationRequestIdentity(identity, value.requestIdentity)
+      }
+      const result = value.factLoadFacts
+      const count = value.recordCounts?.[entity]
+      if (identity?.companyId == null || String(result.tenantId) !== String(identity.companyId)
+        || !Number.isSafeInteger(count) || count < 0 || value.facts[entity].length !== count
+        || result.factLoadStatus !== (count === 0 ? 'empty_valid' : 'loaded')) {
+        throw new Error('正式数量合同不完整。')
+      }
+      label = count
+    } catch (error) {
+      const status = Number(error?.response?.status || error?.factLoadFacts?.httpStatus)
+      label = status === 403 ? '无查看权限' : status === 401 ? '请重新登录' : '读取失败'
+    }
+    if (owns()) productEngineeringCounts.value[entity] = label
+  }
+
+  // Limit concurrent reads and let each entity settle independently.
+  for (let start = 0; start < entities.length && owns(); start += 4) {
+    await Promise.all(entities.slice(start, start + 4).map(loadCount))
+  }
+}
+
 function loadFacts() {
+  void refreshProductEngineeringCounts()
   if (selectedEntity.value !== 'operations') return loadOtherEntityFacts()
   const scope = readScope()
   const key = `${scope}|operation-page`
@@ -1651,7 +1715,7 @@ async function loadOtherEntityFacts() {
   }
 }
 
-onBeforeUnmount(() => { activeFactLoadRequest += 1; clearOperationSourceSchemes(); reads.dispose() })
+onBeforeUnmount(() => { activeFactLoadRequest += 1; productEngineeringCountRead += 1; clearOperationSourceSchemes(); reads.dispose() })
 
 function applyNativeSourcePreview(result) {
   if (typeof result?.normalization?.rawContentHash === 'string') form.content_hash = result.normalization.rawContentHash
@@ -1783,6 +1847,11 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .entity-nav button.active { background:#3568dc; color:#fff; }
 .entity-workspace { min-width:0; }
 .table-wrap { overflow:auto; border:1px solid #dce4ef; border-radius:10px; margin:12px 0; max-height:360px; }
+.product-engineering-table { scrollbar-color:#94a3b8 #eef3fb; }
+.product-engineering-table .foundation-row-actions {
+  position:sticky; right:0; min-width:144px; background:#fff;
+}
+.product-engineering-table th.foundation-row-actions { background:#f5f8fc; z-index:2; }
 table { width:100%; border-collapse:collapse; min-width:720px; }
 th,td { padding:9px 10px; border-bottom:1px solid #e6ebf2; text-align:left; white-space:nowrap; }
 th { background:#f5f8fc; position:sticky; top:0; z-index:1; }

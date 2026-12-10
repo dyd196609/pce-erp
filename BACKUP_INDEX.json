@@ -1,5 +1,5 @@
 {
-  "runtimeManifestSHA256": "271169705c5ce6af5e012713206ff5024d8decb4d19742d3be8117f8601ceadf",
+  "runtimeManifestSHA256": "5ffa44321208be721c4aa54707807dec351897ff35657cd931a6b39ecda2e84f",
   "baselineId": "PCE-UNIFIED-20261114-ISO3-L16-R3",
   "lastVerifiedReleaseCommit": "49a30f83842ea34f09c4c094925a375cd09a79f1",
   "primaryWorktreeHEAD": "6058ee03022ac1f4ef7a40905aef32f0dd2e294e",
@@ -14443,8 +14443,8 @@
       },
       {
         "path": "frontend/src/meta/components/ProductionFoundationMaintenance.vue",
-        "sha256": "b1cdc52a6080b7d3d9b4b153ed39e0851f4707c38a71a47b8d264711019aac05",
-        "bytes": 142613,
+        "sha256": "110e517eecb1ed0904b0c3e213670cddb2bd716822d1efa10722af7f63588313",
+        "bytes": 145915,
         "untracked": false
       },
       {
