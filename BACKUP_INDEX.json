@@ -31371,8 +31371,8 @@
       },
       {
         "path": "docs/governance/PCE CODEX开发指令规范管理V1.2.md",
-        "sha256": "fb21bcb17375ae529a599fc92488548bd21e8027509dd846fc2b32f6c9760d8c",
-        "bytes": 57916,
+        "sha256": "76ac25ef5b24cb10e001931f0cbe2382506f6e0849bddb2c75379d30ef94bc4d",
+        "bytes": 62813,
         "untracked": true
       },
       {
@@ -31785,8 +31785,8 @@
       },
       {
         "path": "docs/governance/PCE_TWO_THEME_COLLABORATION.md",
-        "sha256": "3048a8170ffc8792eec56b659962b7d7bc3d21a30b0ef68e4bd43a77a3ed1149",
-        "bytes": 17150,
+        "sha256": "77e1756346c7fe8e4b9c2aa8ab61e38a4af56e03c8a7bc2dd0adc4f4a2027455",
+        "bytes": 17754,
         "untracked": true
       },
       {
@@ -33225,14 +33225,14 @@
       },
       {
         "path": "docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md",
-        "sha256": "265aa79b374b8042c46aaee82dea23d99b891d32709e3f4768300fb57198ea52",
-        "bytes": 19471,
+        "sha256": "6db03f11be686b667c509ed3ca43989ef6f658b497dc39ab0e25bf23190a7cdc",
+        "bytes": 30002,
         "untracked": true
       },
       {
         "path": "docs/standards/enterprise_page_acceptance_standard.md",
-        "sha256": "5fd1f557fffd4938c3e5b578fe714d77ace7cda929b9ee547dd28c8282dfdccc",
-        "bytes": 2590,
+        "sha256": "53c081bda111484b06699f199d3c3de9512207d1a8d837c3c01e9798f06b2a46",
+        "bytes": 2977,
         "untracked": true
       },
       {
