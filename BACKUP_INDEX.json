@@ -31371,8 +31371,8 @@
       },
       {
         "path": "docs/governance/PCE CODEX开发指令规范管理V1.2.md",
-        "sha256": "76ac25ef5b24cb10e001931f0cbe2382506f6e0849bddb2c75379d30ef94bc4d",
-        "bytes": 62813,
+        "sha256": "7769db307fff39e8f19692ffa3cb9b073c3868d6ae07bcd3097d5344907f198b",
+        "bytes": 65500,
         "untracked": true
       },
       {
@@ -31785,8 +31785,8 @@
       },
       {
         "path": "docs/governance/PCE_TWO_THEME_COLLABORATION.md",
-        "sha256": "77e1756346c7fe8e4b9c2aa8ab61e38a4af56e03c8a7bc2dd0adc4f4a2027455",
-        "bytes": 17754,
+        "sha256": "c1da89b1c071fc50c794a89e56612b8043bb047f0aa3998c49bd1a418784bbd2",
+        "bytes": 21697,
         "untracked": true
       },
       {
@@ -33225,8 +33225,8 @@
       },
       {
         "path": "docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md",
-        "sha256": "6db03f11be686b667c509ed3ca43989ef6f658b497dc39ab0e25bf23190a7cdc",
-        "bytes": 30002,
+        "sha256": "bc216ec479fb36b0a2235ad22d86d9ddc6915193c0e884677690ff6e01786f6e",
+        "bytes": 34890,
         "untracked": true
       },
       {
@@ -44577,8 +44577,8 @@
       },
       {
         "path": "frontend/tests/acceptance/pdeProductDesignDropdownAndCalculationEntry.test.mjs",
-        "sha256": "2cfe1f9b1e809f9c3b373d7e3daf8663e965c1d016d93a847e2d3d9583364319",
-        "bytes": 12389,
+        "sha256": "a341f60571bffadb2bc02b139f92ef89f990157120661dff8a729d572bebfdea",
+        "bytes": 13080,
         "untracked": true
       },
       {

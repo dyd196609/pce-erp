@@ -93,12 +93,22 @@ test('产品设计主列表、服务端事实、Excel与导入模板共享同一
   const labels = [
     '产品标识', '所属订单行', '设计分组', '来源名称', '空间/安装位置', '来源位置',
     '实物数量', '商业数量', '实物单位', '产品分类', '正式产品定义', '工程对象状态', '材料编码', '材料名称', '物料规格',
-    'Routing编码', 'Routing名称', '油漆工艺编码', '油漆工艺名称', '封边方式',
+    '工艺路线编码', '工艺路线名称', '油漆工艺编码', '油漆工艺名称', '封边方式',
     '见光条件', '颜色/版号', '设计长度', '设计宽度', '第三尺寸', '第三尺寸语义', '设计尺寸单位',
     '配置说明', '设计说明', '五金要求', '玻璃要求', '资料引用', '设计资料性质', '当前修订原因', '设计负责人', '设计状态',
     '设计修订号', '完成状态',
   ]
   for (const label of labels) assert.match(designService, new RegExp(`"label": "${label}"`))
+  // 中文显示更名不改变原字段身份、只读回显及选择/禁用契约。
+  for (const key of ['processConfigurationCode', 'processConfigurationName']) {
+    assert.match(designService, new RegExp(`"key": "${key}"`))
+  }
+  assert.match(designPage, /label="工艺路线选择"/)
+  assert.match(designPage, /v-model="rowDesignForm\.processConfigurationId"[^>]*@change="applyRowProcessConfiguration"/)
+  assert.match(designPage, /label="工艺路线编码"[\s\S]*?<el-input[^>]* readonly/)
+  assert.match(designPage, /label="工艺路线名称"[\s\S]*?<el-input[^>]* readonly/)
+  assert.match(designPage, /:disabled="option\.selectable === false"/)
+
   assert.equal((designService.match(/"label": "/g) || []).filter(Boolean).length >= 38, true)
   assert.match(designPage, /standardListColumns/)
   assert.match(designPage, /listFieldContract\.value\.slice\(1\)/)
@@ -115,7 +125,7 @@ test('产品设计主列表、服务端事实、Excel与导入模板共享同一
 })
 
 test('编辑页面拆分材料、Routing与油漆编码名称并保留未匹配来源值', () => {
-  for (const label of ['物料编码', '物料名称', '物料规格', 'Routing编码', 'Routing名称', '油漆工艺编码', '油漆工艺名称']) {
+  for (const label of ['物料编码', '物料名称', '物料规格', '工艺路线编码', '工艺路线名称', '油漆工艺编码', '油漆工艺名称']) {
     assert.match(designPage, new RegExp(`label="${label}"`))
   }
   assert.match(designPage, /`\$\{option\.code\} · \$\{option\.name\}`/)
