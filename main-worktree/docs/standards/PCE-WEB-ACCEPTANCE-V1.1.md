@@ -380,3 +380,14 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\Test-PceWebAcceptance.ps1
 验证单选、多选、取消、横滚两端及中间、排序、筛选、分页和身份切换。沿原reserve-selection和选择身份契约保持既有状态；未经明确业务授权，不因颜色整改改变默认保留选项、选择回调或补选隐藏记录。代表页面与其他引用范围分别记录，不能以三页通过宣称全系统逐页人工通过。
 
 本节纳入后续开发及受授权整改，不授权实际加载或批量改业务逻辑；实体触摸未测应保留待验。
+
+### 26.9 当前与下一责任岗位
+
+PCE-ERP-DEVELOPMENT-RESPONSIBILITY-STANDARD-V1.0。每次新任务、接续、上下文恢复及交接必读[上位开发规范 V1.2 第38节](D:/Dev-PCE/Source/docs/governance/PCE%20CODEX开发指令规范管理V1.2.md)。部门、岗位、人员、权限依次核实。职责未明暂停相应实际提交，保留历史。按有效责任配置和服务事实展示，沿用38.3。
+
+- PCE-ERP-RESPONSIBILITY-PERMISSION-MASTER-V1.0 按上位开发规范 V1.2 第38.6节接续。启动、变更及合并交付核对 Completed Module Registry 的 responsibilityMaster 与总表维护规范，实施、培训、验收及上线沿用同一入口。
+
+
+### 26.10 岗位授权状态
+
+PCE-ERP-ALL-MODULE-POSITION-AUTHORIZATION-V1.0。依上位开发规范 V1.2 第38.7节执行岗位统一授权、人员按岗继承、业务自动匹配、系统实时核验。禁止逐单授权。展示本人任务、有效分工、资格状态、缺项和下一责任岗。权限未生效、无权查看、缺少资料、已办和读取失败分开显示。不可引导逐单申请。

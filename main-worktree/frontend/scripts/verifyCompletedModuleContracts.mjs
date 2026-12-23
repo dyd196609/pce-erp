@@ -72,3 +72,91 @@ const checks = {
 const selected = gate === 'all' ? Object.entries(checks) : [[gate, checks[gate]]]
 assert(selected.every(([, fn]) => typeof fn === 'function'), `Unknown gate: ${gate}`)
 for (const [name, fn] of selected) { fn(); console.log(`COMPLETED MODULE ${name.toUpperCase()} GATE = PASS`) }
+
+// PCE-ERP-DEVELOPMENT-RESPONSIBILITY-STANDARD-V1.0
+if (gate === 'all' || process.argv.some(a => a.startsWith('--responsibility='))) {
+  const id = 'PCE-ERP-DEVELOPMENT-RESPONSIBILITY-STANDARD-V1.0'
+  const guide = 'docs/governance/PCE CODEX开发指令规范管理V1.2.md'
+  const standard = read('../' + guide).split('## 38. 企业业务责任与授权一致性')[1] || ''
+  assert(standard.includes(id) && standard.includes('部门 → 责任岗位 → 岗位职责 → 实际员工 → 登录账号 → 角色及权限') &&
+    standard.includes('暂停对应实际提交') && standard.includes('FINAL／CONSOLIDATED') && standard.includes('14. 异常处理方法'), 'Missing responsibility standard or handoff')
+  for (const ref of ['AGENTS.md','docs/governance/PCE_TWO_THEME_COLLABORATION.md',
+    'docs/governance/PCE 已开发模块固化与变更保护规范 V1.0.md','docs/governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md','docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md']) {
+    const content = read('../' + ref)
+    assert(content.includes(id) && content.includes('第38节') && content.includes('V1.2.md'), 'Missing responsibility reference ' + ref)
+  }
+  const evidence = process.argv.find(a => a.startsWith('--responsibility='))
+  if (evidence) {
+    const rows = JSON.parse(fs.readFileSync(evidence.slice('--responsibility='.length),'utf8'))
+    assert(Array.isArray(rows) && rows.length, 'Evidence required')
+    for (const row of rows) {
+      assert(row && row.action && row.company && row.object && row.checkedAt && Array.isArray(row.gaps) && row.gaps.every(g => /^[A-G]$/.test(g)) && typeof row.submit === 'boolean', 'Scope or gaps missing')
+      for (const key of ['department','position','person','authorization']) {
+        const check = row[key]
+        assert(check && typeof check.source === 'string' && check.source.trim() && typeof check.verified === 'boolean', 'Missing ' + key)
+        if (row.submit) assert(check.verified && check.value && String(check.value).trim(), 'Unverified ' + key)
+      }
+      if (row.submit) assert(!row.gaps.length && row.employeeNo && row.account && row.duty && row.dataScope && row.eligible === true, 'Submission must remain on hold')
+    }
+  }
+  console.log('RESPONSIBILITY STANDARD V1.0 references checked' + (evidence ? ' with evidence' : ' only'))
+}
+
+import { createHash as responsibilityDigest } from 'node:crypto'
+// PCE-ERP-RESPONSIBILITY-PERMISSION-MASTER-V1.0
+const masterArgument = process.argv.find(x=>x.startsWith('--responsibility-master='))
+if (gate === 'all' || masterArgument || process.argv.some(x=>x.startsWith('--responsibility='))) {
+  const key = 'PCE-ERP-RESPONSIBILITY-PERMISSION-MASTER-V1.0'
+  const master = JSON.parse(read('../docs/governance/completed_module_registry.v1.json')).responsibilityMaster
+  const files = ['AGENTS.md','docs/governance/PCE CODEX开发指令规范管理V1.2.md','docs/governance/PCE_TWO_THEME_COLLABORATION.md',
+    'docs/governance/PCE 已开发模块固化与变更保护规范 V1.0.md','docs/governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md','docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md']
+  assert(master?.id===key && master.maintenance==='docs/governance/PCE-ERP业务职责与权限对应总表维护规范V1.0.md' &&
+    master.workbook?.endsWith('.xlsx') && /^[0-9a-f]{64}$/.test(master.sha256),'Invalid responsibility master pointer')
+  for(const file of files) {
+    const content = read('../'+file)
+    assert(content.includes(key) && content.includes('38.6'), 'Master reference missing: '+file)
+  }
+  const policy=read('../'+master.maintenance)
+  for(const required of [key,'软件标准层','企业实施配置层','实际运行核查层','岗位培训','职责分离','上线批准','变更原因','暂停对应实际提交']) {
+    assert(policy.includes(required),'Master policy incomplete: '+required)
+  }
+  if(masterArgument){
+    const input=fs.readFileSync(masterArgument.slice('--responsibility-master='.length))
+    assert(responsibilityDigest('sha256').update(input).digest('hex')===master.sha256,'Responsibility master archive mismatch')
+  }
+  console.log('RESPONSIBILITY MASTER V1.0 '+(masterArgument?'archive verified':'references only'))
+}
+
+
+
+// PCE-ERP-ALL-MODULE-POSITION-AUTHORIZATION-V1.0
+const positionEvidence = process.argv.find(x=>x.startsWith('--position-authorization='))
+if (gate === 'all' || positionEvidence) {
+  const policy = JSON.parse(read('../docs/governance/completed_module_registry.v1.json')).positionAuthorization
+  const id = 'PCE-ERP-ALL-MODULE-POSITION-AUTHORIZATION-V1.0'
+  assert(policy?.id === id && policy.perDocumentGrant === false && policy.section==='38.7','Position policy drift')
+  const base = read('../docs/governance/PCE CODEX开发指令规范管理V1.2.md').split('### 38.7 ')[1] || ''
+  for(const key of [id,'岗位统一授权','人员按岗继承','业务自动匹配','系统实时核验','严禁逐单授权','职责分离','派生','服务端'])
+    assert(base.includes(key),'Missing position policy '+key)
+  const docs = ['AGENTS.md','docs/governance/PCE_TWO_THEME_COLLABORATION.md',
+    'docs/governance/PCE 已开发模块固化与变更保护规范 V1.0.md','docs/governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md',
+    'docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md','docs/governance/PCE-ERP业务职责与权限对应总表维护规范V1.0.md']
+  if (process.argv.includes('--position-workspace')) docs.push('../AGENTS.md')
+  for(const doc of docs){
+    const body=read('../'+doc)
+    assert(body.includes(id)&&body.includes('38.7')&&body.includes('禁止逐单授权'),'Missing position entry '+doc)
+  }
+  if(positionEvidence){
+    const claims=JSON.parse(fs.readFileSync(positionEvidence.split('=').slice(1).join('='),'utf8'))
+    assert(Array.isArray(claims)&&claims.length,'No position evidence')
+    for(const v of claims) {
+      assert(v.action && v.evidence && v.positionBased===true && v.serverChecked===true && v.perDocumentGrants===0 &&
+        v.hardcodedIdentity===false && v.extraApproval===false,'Scope, grant or identity unsafe')
+      for(const key of ['otherOrderDenied','revocation','otherEmployee','alternateEntry','separation','history','secondQualifiedOrder'])
+        assert(['PASS','PENDING','FAIL'].includes(v[key]) && (v.release===false || v[key]==='PASS'),'Unverified '+key)
+      assert(typeof v.release==='boolean','Explicit release scope required')
+    }
+  }
+  console.log('POSITION AUTHORIZATION V1.0 '+(positionEvidence?'checked declarations only':'references only'))
+}
+

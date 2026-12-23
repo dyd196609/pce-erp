@@ -129,3 +129,14 @@ Unfreeze Authorization = YES / NO
 用户批准将既有稳定节点 `engineering-material-calculation` 从产品需求评审之前移动到产品版本管理之后、BOM 管理之前。受控主线区段固定为：产品需求评审 → 产品设计管理 → 产品版本管理 → 工程核算 / 物料核算 → BOM 管理 → BOM 版本管理 → 工艺路线管理 → 工艺路线版本管理 → 工程资料发布 → 原有后续节点。
 
 本裁决只改变唯一正式 PDE 流程中的呈现顺序、序号及相邻连接关系；不得改变节点稳定标识、`/pde/engineering-calculations` 路由、页面/API/权限/数据权威、既有核算规则与记录、返回修订和版本追溯机制，也不得把主线箭头解释成新的强制审批或不可返回状态链。工程核算节点保持单一实例，不拆分、不复制、不恢复 PDE 独立工作台，不纳入库存抵扣、采购补充、物料净需求、资源排程或完整制造成本核算。
+
+## 14. 业务职责保护
+
+PCE-ERP-DEVELOPMENT-RESPONSIBILITY-STANDARD-V1.0。每次新任务、接续、上下文恢复及交接必读[上位开发规范 V1.2 第38节](D:/Dev-PCE/Source/docs/governance/PCE%20CODEX开发指令规范管理V1.2.md)。部门、岗位、人员、权限依次核实。职责未明暂停相应实际提交，保留历史。固化回归须检查经办与发布分离及原审计。
+
+- PCE-ERP-RESPONSIBILITY-PERMISSION-MASTER-V1.0 按上位开发规范 V1.2 第38.6节接续。启动、变更及合并交付核对 Completed Module Registry 的 responsibilityMaster 与总表维护规范，实施、培训、验收及上线沿用同一入口。
+
+
+## 15. 岗位授权保护
+
+PCE-ERP-ALL-MODULE-POSITION-AUTHORIZATION-V1.0。依上位开发规范 V1.2 第38.7节执行岗位统一授权、人员按岗继承、业务自动匹配、系统实时核验。禁止逐单授权。保护合法历史与原办理人，回归须验证职责分离、跨单隔离、调岗失效及同岗第二单。

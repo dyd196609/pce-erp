@@ -31107,8 +31107,8 @@
       },
       {
         "path": "docs/governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md",
-        "sha256": "d2b2487b8126eb435599cf35ddb3a0ab98e96d2a0f6241a4ae1950859ee6d4bd",
-        "bytes": 1725,
+        "sha256": "4523465019cf38e98f3f4bcd77f1c1336455e9908b603af95d2a5a557c5e3f3f",
+        "bytes": 2998,
         "untracked": true
       },
       {
@@ -31371,8 +31371,8 @@
       },
       {
         "path": "docs/governance/PCE CODEX开发指令规范管理V1.2.md",
-        "sha256": "39742e11f97d43a57e2445dd3cc8ca654e26e2bc7bb6b28a95bb2d117eb1b120",
-        "bytes": 79358,
+        "sha256": "b705c0cf87306b91ca4605b1311e1e1a2466c80847f427ff1a64dbdfc7c21730",
+        "bytes": 92334,
         "untracked": true
       },
       {
@@ -31707,8 +31707,8 @@
       },
       {
         "path": "docs/governance/PCE 已开发模块固化与变更保护规范 V1.0.md",
-        "sha256": "695f812e33df0c3df0c7efd7524d55a4cce6f7ca489da4c0d15462c714abc39c",
-        "bytes": 10062,
+        "sha256": "3b9ec0ecbb1f3e6939309f6efd1c0a0f17d3d7d82e801371b0d4bd0e4a5ddb76",
+        "bytes": 11076,
         "untracked": true
       },
       {
@@ -31727,6 +31727,12 @@
         "path": "docs/governance/PCE-ERP下一代组织、身份与权限控制架构设计报告.md",
         "sha256": "0156ccfcd0a63efde8bb9c4792efc13f29b99c444291ab9bddfaaf0dd8087d2f",
         "bytes": 34195,
+        "untracked": true
+      },
+      {
+        "path": "docs/governance/PCE-ERP业务职责与权限对应总表维护规范V1.0.md",
+        "sha256": "c726a8debb3992281ba47833e73f6a509de7837b4b725ae04af173350125d3f3",
+        "bytes": 9242,
         "untracked": true
       },
       {
@@ -31785,8 +31791,8 @@
       },
       {
         "path": "docs/governance/PCE_TWO_THEME_COLLABORATION.md",
-        "sha256": "466bdbe7f9a569d32ea092d97feee7ab6a7c7345c7be2fd9494ae6484de316b5",
-        "bytes": 23688,
+        "sha256": "ab0bcbd0e3533ff4291447552c58fef4c4326a306ef6a1974c5960c8db2ca2d6",
+        "bytes": 25508,
         "untracked": true
       },
       {
@@ -33225,8 +33231,8 @@
       },
       {
         "path": "docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md",
-        "sha256": "bc216ec479fb36b0a2235ad22d86d9ddc6915193c0e884677690ff6e01786f6e",
-        "bytes": 34890,
+        "sha256": "21d58922cc1bc8258fe32fb784a5cde870ddd19002d8ea3dae82658ef2113562",
+        "bytes": 36005,
         "untracked": true
       },
       {
@@ -34425,8 +34431,8 @@
       },
       {
         "path": "frontend/scripts/verifyCompletedModuleContracts.mjs",
-        "sha256": "ea499de0a0dea1cfbb4bcd015762b390c02b770fbe7c84cefcb6fb4ddb7cb100",
-        "bytes": 7001,
+        "sha256": "104678d84584a5387984bcfb8af8e1ad326c620f2879e013152d3f4b2af7f23e",
+        "bytes": 13506,
         "untracked": true
       },
       {
