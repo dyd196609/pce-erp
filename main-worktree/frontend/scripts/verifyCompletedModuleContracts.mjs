@@ -160,3 +160,52 @@ if (gate === 'all' || positionEvidence) {
   console.log('POSITION AUTHORIZATION V1.0 '+(positionEvidence?'checked declarations only':'references only'))
 }
 
+
+
+// Read through the existing master. This validates its trace register,
+// never business assignment, document authority or a production release.
+if (gate === 'all' || process.argv.some(x=>x.startsWith('--trace-register='))) {
+  const registry = JSON.parse(read('../docs/governance/completed_module_registry.v1.json'))
+  const rule=registry.traceContinuity
+  const entry=process.argv.find(x=>x.startsWith('--trace-register='))
+  assert(rule?.section==='38.7.4' && rule.repeatEntry===false && rule.historyImmutable===true && rule.sourceKeysRequired===true,'Trace continuity policy missing')
+  for (const doc of ['governance/PCE CODEX开发指令规范管理V1.2.md','governance/PCE_TWO_THEME_COLLABORATION.md','governance/PCE 已开发模块固化与变更保护规范 V1.0.md','governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md','standards/PCE-WEB-ACCEPTANCE-V1.1.md','governance/PCE-ERP业务职责与权限对应总表维护规范V1.0.md'])
+    assert(read('../docs/'+doc).includes('38.7.4'),'Missing trace continuity in '+doc)
+  if(entry){
+    const archive=JSON.parse(fs.readFileSync(entry.slice('--trace-register='.length),'utf8'))
+    const matches=archive.filter(t=>t.name===rule.registerSheet)
+    assert(matches.length===1 && rule.fields.length>=13 && JSON.stringify(matches[0].head)===JSON.stringify(rule.fields),'Trace register schema mismatch')
+    assert(matches[0].data.length && matches[0].data.every(r=>r.length===rule.fields.length && r.every(v=>String(v??'').trim())),'Incomplete trace record')
+    console.log('TRACE register structure checked')
+  }else console.log('TRACE continuity references only')
+}
+
+
+
+// Runtime continuity is checked independently of any specific account or machine.
+const runtimeReceipt = process.argv.find(x=>x.startsWith('--runtime-continuity='))
+if (gate === 'all' || runtimeReceipt) {
+  const rule=JSON.parse(read('../docs/governance/completed_module_registry.v1.json')).runtimeContinuity
+  assert(rule?.section==='38.7.5' && rule.explicitApproval===true && rule.replayWrites===false && rule.maxAttempts>0 && rule.maxAttempts<=3,'Invalid runtime continuity contract')
+  for (const file of ['governance/PCE CODEX开发指令规范管理V1.2.md','governance/PCE_TWO_THEME_COLLABORATION.md','governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md','governance/PCE 已开发模块固化与变更保护规范 V1.0.md','standards/PCE-WEB-ACCEPTANCE-V1.1.md','Deployment Guide.md'])
+    assert(read('../docs/'+file).includes('38.7.5'),'Missing continuity reference in '+file)
+  if (runtimeReceipt) {
+    const ev=JSON.parse(fs.readFileSync(runtimeReceipt.slice('--runtime-continuity='.length),'utf8'))
+    assert(Array.isArray(ev.targets)&&ev.targets.length>0,'No approved target')
+    const ports=new Set(),ids=new Set()
+    for(const item of ev.targets){
+      assert(item.id && !ids.has(item.id) && item.approved===true && item.version && item.binding && item.rollback,'Missing approval, identity, binding or rollback')
+      ids.add(item.id)
+      assert(['workstation','internal-server','customer-server','cloud'].includes(item.mode) && (item.mode==='workstation'||item.unattended===true),'Invalid deployment mode')
+      assert(item.ports?.length && item.ports.every(x=>Number.isInteger(x)&&x>0&&x<=65535&&!ports.has(x)&&ports.add(x)),'Invalid or overlapping port')
+      assert(item.replayWrites===false && item.autoLogin===false && item.maintenanceStops===true && item.killUnknown===false && Number.isInteger(item.attempts)&&item.attempts>0&&item.attempts<=rule.maxAttempts,'Unsafe recovery policy')
+      for(const event of ['restart','resume','overnight']) {
+        const test=item[event]
+        assert(test && (test.status==='pending' || (test.status==='observed' && test.evidence && test.real===true)), 'Missing real observation or pending state')
+        if(ev.longTermAccepted) assert(test.status==='observed','Long-term gate pending')
+      }
+    }
+  }
+  console.log('RUNTIME CONTINUITY '+(runtimeReceipt?'policy and evidence declarations checked, not uptime':'references checked only'))
+}
+

@@ -31107,8 +31107,8 @@
       },
       {
         "path": "docs/governance/COMPLETED_MODULE_PROTECTION_PREFLIGHT_V1.md",
-        "sha256": "4523465019cf38e98f3f4bcd77f1c1336455e9908b603af95d2a5a557c5e3f3f",
-        "bytes": 2998,
+        "sha256": "27351eae4b9f255b1d39419329afd2931c581ede4e909afa8c8297bb7a49ef9f",
+        "bytes": 4223,
         "untracked": true
       },
       {
@@ -31371,8 +31371,8 @@
       },
       {
         "path": "docs/governance/PCE CODEX开发指令规范管理V1.2.md",
-        "sha256": "b705c0cf87306b91ca4605b1311e1e1a2466c80847f427ff1a64dbdfc7c21730",
-        "bytes": 92334,
+        "sha256": "b512bc2f3eb86e478c0c608a78ba048d0f6316b2c07cff06da52ee18866a57b0",
+        "bytes": 97857,
         "untracked": true
       },
       {
@@ -31707,8 +31707,8 @@
       },
       {
         "path": "docs/governance/PCE 已开发模块固化与变更保护规范 V1.0.md",
-        "sha256": "3b9ec0ecbb1f3e6939309f6efd1c0a0f17d3d7d82e801371b0d4bd0e4a5ddb76",
-        "bytes": 11076,
+        "sha256": "04f07e521d8078876f0eca9e3e5e5a60c5055c056c49006cd23e853592631c1d",
+        "bytes": 11606,
         "untracked": true
       },
       {
@@ -31731,8 +31731,8 @@
       },
       {
         "path": "docs/governance/PCE-ERP业务职责与权限对应总表维护规范V1.0.md",
-        "sha256": "c726a8debb3992281ba47833e73f6a509de7837b4b725ae04af173350125d3f3",
-        "bytes": 9242,
+        "sha256": "ec9612f3803385aa7805cab4dd4d7db748d438e1b1e99d2e1da437a3f7e4bd2d",
+        "bytes": 9770,
         "untracked": true
       },
       {
@@ -31791,8 +31791,8 @@
       },
       {
         "path": "docs/governance/PCE_TWO_THEME_COLLABORATION.md",
-        "sha256": "ab0bcbd0e3533ff4291447552c58fef4c4326a306ef6a1974c5960c8db2ca2d6",
-        "bytes": 25508,
+        "sha256": "34c429f9d4ddbaa828f3c0fe71bb8f79d303abe1e7d4f94a6ff153b5463031ca",
+        "bytes": 26709,
         "untracked": true
       },
       {
@@ -33231,8 +33231,8 @@
       },
       {
         "path": "docs/standards/PCE-WEB-ACCEPTANCE-V1.1.md",
-        "sha256": "21d58922cc1bc8258fe32fb784a5cde870ddd19002d8ea3dae82658ef2113562",
-        "bytes": 36005,
+        "sha256": "196a4a955be59746c1f0fed616fc624b219ecc2e5ebd4eef69466e1314eb0b7f",
+        "bytes": 36789,
         "untracked": true
       },
       {
@@ -34431,8 +34431,8 @@
       },
       {
         "path": "frontend/scripts/verifyCompletedModuleContracts.mjs",
-        "sha256": "104678d84584a5387984bcfb8af8e1ad326c620f2879e013152d3f4b2af7f23e",
-        "bytes": 13506,
+        "sha256": "66e87b4655c2dc74d5cdd0a1589f8b00ce1f6572885ac9df1ec791855097793c",
+        "bytes": 17561,
         "untracked": true
       },
       {
